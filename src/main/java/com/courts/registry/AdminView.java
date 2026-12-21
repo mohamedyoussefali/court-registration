@@ -13,6 +13,11 @@ import java.util.Map;
  */
 final class AdminView {
 
+    /** One list for the table and the spreadsheet, so the two can never drift apart. */
+    static final List<String> COLUMNS = List.of(
+            "م", "المحكمة", "اسم الموظف", "رقم الواتساب",
+            "عنوان IP الجهاز", "عنوان MAC الجهاز", "بوابة الشبكة", "MAC البوابة", "وقت التسجيل");
+
     private AdminView() {
     }
 
@@ -25,9 +30,8 @@ final class AdminView {
         sb.append("<img class=\"emblem\" src=\"/assets/emblem.png\" alt=\"شعار وزارة العدل\">\n");
         sb.append("<div class=\"org\">جمهورية مصر العربية — وزارة العدل</div>\n");
         sb.append("<div class=\"sector\">قطاع التفتيش القضائي</div>\n");
-        sb.append("<h1>لوحة الإدارة</h1>\n");
         sb.append("<div class=\"rule\"></div>\n");
-        sb.append("<form method=\"post\" action=\"/admin/login\" autocomplete=\"off\">\n");
+        sb.append("<form class=\"login-form\" method=\"post\" action=\"/admin/login\" autocomplete=\"off\">\n");
         sb.append("<label class=\"label\" for=\"password\">كلمة المرور</label>\n");
         sb.append("<input class=\"input\" id=\"password\" name=\"password\" type=\"password\"")
           .append(" autocomplete=\"current-password\" autofocus required>\n");
@@ -36,8 +40,6 @@ final class AdminView {
         }
         sb.append("<button class=\"btn\" type=\"submit\">دخول</button>\n");
         sb.append("</form>\n");
-        sb.append("<p class=\"hint\">كلمة المرور بتظهر في نافذة الأوامر (السوداء) وقت تشغيل البرنامج،")
-          .append(" وبتتغيّر مع كل تشغيل جديد.</p>\n");
         sb.append("</section>\n");
         sb.append(footer(year));
         sb.append("</main>\n</body>\n</html>\n");
@@ -91,7 +93,7 @@ final class AdminView {
           .append("</div>\n");
         sb.append("</form>\n");
 
-        String query = queryString(qName, qPhone, courtId);
+        String query = queryString(qName, qPhone, courtId, pageSize);
         sb.append("<div class=\"exports\">")
           .append("<a class=\"btn ghost\" href=\"/admin/export.xlsx?scope=filtered")
           .append(query.isEmpty() ? "" : "&" + esc(query)).append("\">")
@@ -99,11 +101,11 @@ final class AdminView {
           .append("<a class=\"btn ghost\" href=\"/admin/export.xlsx?scope=all\">تصدير كل الجدول إلى Excel</a>")
           .append("</div>\n");
 
-        sb.append("<div class=\"table-wrap\">\n<table class=\"grid\">\n<thead><tr>")
-          .append("<th>#</th><th>المحكمة</th><th>اسم الموظف</th><th>رقم الواتساب</th>")
-          .append("<th>آي بي الجهاز</th><th>ماك الجهاز</th><th>جيت واي الراوتر</th><th>ماك الراوتر</th>")
-          .append("<th>وقت التسجيل</th><th>أدوات</th>")
-          .append("</tr></thead>\n<tbody>\n");
+        sb.append("<div class=\"table-wrap\">\n<table class=\"grid\">\n<thead><tr>");
+        for (String column : COLUMNS) {
+            sb.append("<th>").append(esc(column)).append("</th>");
+        }
+        sb.append("<th>أدوات</th></tr></thead>\n<tbody>\n");
 
         if (rows.isEmpty()) {
             sb.append("<tr><td colspan=\"10\" class=\"empty\">مفيش نتائج مطابقة.</td></tr>\n");
@@ -197,26 +199,42 @@ final class AdminView {
 
     private static String pager(String qName, String qPhone, Long courtId, int filtered, int pageNo, int pageSize) {
         int pages = Math.max(1, (int) Math.ceil(filtered / (double) pageSize));
-        if (pages <= 1) return "";
-        StringBuilder sb = new StringBuilder("<div class=\"pager\">");
-        String qs = queryString(qName, qPhone, courtId);
+        String qs = queryString(qName, qPhone, courtId, pageSize);
         String base = "/admin?" + (qs.isEmpty() ? "" : qs + "&");
-        if (pageNo > 1) {
-            sb.append("<a class=\"btn ghost\" href=\"").append(esc(base + "page=" + (pageNo - 1))).append("\">السابق</a>");
-        }
+        StringBuilder sb = new StringBuilder("<div class=\"pager\">");
+        sb.append(step(base, 1, "الأول", pageNo > 1));
+        sb.append(step(base, pageNo - 1, "السابق", pageNo > 1));
         sb.append("<span class=\"pageno\">صفحة ").append(pageNo).append(" من ").append(pages).append("</span>");
-        if (pageNo < pages) {
-            sb.append("<a class=\"btn ghost\" href=\"").append(esc(base + "page=" + (pageNo + 1))).append("\">التالي</a>");
+        sb.append(step(base, pageNo + 1, "التالي", pageNo < pages));
+        sb.append(step(base, pages, "الأخير", pageNo < pages));
+        sb.append("<form class=\"size-form\" method=\"get\" action=\"/admin\">");
+        if (qName != null && !qName.isBlank()) sb.append("<input type=\"hidden\" name=\"q\" value=\"").append(esc(qName)).append("\">");
+        if (qPhone != null && !qPhone.isBlank()) sb.append("<input type=\"hidden\" name=\"phone\" value=\"").append(esc(qPhone)).append("\">");
+        if (courtId != null) sb.append("<input type=\"hidden\" name=\"court\" value=\"").append(courtId).append("\">");
+        sb.append("<label for=\"size\">عدد الصفوف</label>");
+        sb.append("<select id=\"size\" name=\"size\" onchange=\"this.form.submit()\">");
+        for (int option : new int[]{25, 50}) {
+            sb.append("<option value=\"").append(option).append('"')
+              .append(option == pageSize ? " selected" : "").append('>').append(option).append("</option>");
         }
+        sb.append("</select></form>");
         sb.append("</div>");
         return sb.toString();
     }
 
-    private static String queryString(String qName, String qPhone, Long courtId) {
+    private static String step(String base, int page, String label, boolean enabled) {
+        if (!enabled) {
+            return "<span class=\"btn ghost off\">" + label + "</span>";
+        }
+        return "<a class=\"btn ghost\" href=\"" + esc(base + "page=" + page) + "\">" + label + "</a>";
+    }
+
+    private static String queryString(String qName, String qPhone, Long courtId, int pageSize) {
         StringBuilder sb = new StringBuilder();
         if (qName != null && !qName.isBlank()) sb.append("q=").append(url(qName)).append('&');
         if (qPhone != null && !qPhone.isBlank()) sb.append("phone=").append(url(qPhone)).append('&');
         if (courtId != null) sb.append("court=").append(courtId).append('&');
+        if (pageSize > 0) sb.append("size=").append(pageSize).append('&');
         if (sb.length() > 0) sb.setLength(sb.length() - 1);
         return sb.toString();
     }
@@ -277,7 +295,7 @@ final class AdminView {
             + ".btn.ghost:hover{background:var(--cream)}"
             + ".error{margin:10px 0 0;padding:9px 12px;border-radius:10px;background:#FBEDE7;color:var(--brick);"
             + "font-size:14px;font-weight:700}"
-            + ".hint{margin:16px 0 0;font-size:12.5px;color:var(--muted);line-height:1.9}"
+            + ".login-form .btn{margin-top:24px}"
             + ".muted{color:var(--muted)}"
             + ".mono{font-family:\"Consolas\",\"Courier New\",monospace;direction:ltr;unicode-bidi:embed;font-size:13px}"
             + ".head-row{display:flex;align-items:center;gap:14px}"
@@ -316,6 +334,10 @@ final class AdminView {
             + ".pager{display:flex;gap:12px;align-items:center;justify-content:center;margin:14px 0 0}"
             + ".pager .btn{width:auto;padding:8px 18px;font-size:14px}"
             + ".pageno{font-size:13px;color:var(--muted)}"
+            + ".pager .btn.off{opacity:.45;cursor:default;pointer-events:none}"
+            + ".size-form{display:flex;align-items:center;gap:6px;margin:0 0 0 8px;font-size:13px;color:var(--muted)}"
+            + ".size-form select{padding:6px 8px;font-family:inherit;font-size:13px;color:var(--olive);"
+            + "background:#fff;border:1px solid var(--cream-line);border-radius:8px}"
             + ".foot{margin-top:18px;text-align:center;color:var(--muted);font-size:12.5px;line-height:1.7}"
             + ".foot .who{color:var(--olive);font-weight:700}"
             + ".modal{position:fixed;inset:0;z-index:60;background:rgba(0,0,0,.45);display:flex;"
@@ -343,8 +365,8 @@ final class AdminView {
             + "document.querySelectorAll('[data-close]').forEach(function(b){b.addEventListener('click',close)});\n"
             + "[viewModal,editModal].forEach(function(m){m.addEventListener('click',function(e){if(e.target===m)close()})});\n"
             + "document.addEventListener('keydown',function(e){if(e.key==='Escape')close()});\n"
-            + "var LABELS=[['المحكمة','court'],['اسم الموظف','name'],['رقم الواتساب','phone'],['آي بي الجهاز','deviceIp'],"
-            + "['ماك الجهاز','deviceMac'],['جيت واي الراوتر','gateway'],['ماك الراوتر','routerMac'],['وقت التسجيل','created']];\n"
+            + "var LABELS=[['المحكمة','court'],['اسم الموظف','name'],['رقم الواتساب','phone'],['عنوان IP الجهاز','deviceIp'],"
+            + "['عنوان MAC الجهاز','deviceMac'],['بوابة الشبكة','gateway'],['MAC البوابة','routerMac'],['وقت التسجيل','created']];\n"
             + "document.querySelectorAll('[data-view]').forEach(function(b){b.addEventListener('click',function(){\n"
             + "  var tr=b.closest('tr'),body=document.getElementById('viewBody');body.innerHTML='';\n"
             + "  LABELS.forEach(function(p){\n"

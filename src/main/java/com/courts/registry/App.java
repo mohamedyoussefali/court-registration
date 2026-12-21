@@ -38,7 +38,7 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public final class App {
 
-    static final String VERSION = "1.1.0";
+    static final String VERSION = "1.1.1";
 
     private static Db db;
     private static NetInfo net;
@@ -367,11 +367,14 @@ public final class App {
         String nameKey = q == null ? null : Validation.nameKey(q);
         int total = db.total();
         int filtered = db.count(nameKey, phone, courtId);
-        int pageNo = Math.max(1, intOrNull(ctx.queryParam("page"), 1));
-        List<Map<String, Object>> rows = db.search(nameKey, phone, courtId, PAGE_SIZE, (pageNo - 1) * PAGE_SIZE);
+        int size = intOrNull(ctx.queryParam("size"), PAGE_SIZE);
+        if (size != 25 && size != 50) size = PAGE_SIZE;
+        int pages = Math.max(1, (int) Math.ceil(filtered / (double) size));
+        int pageNo = Math.min(Math.max(1, intOrNull(ctx.queryParam("page"), 1)), pages);
+        List<Map<String, Object>> rows = db.search(nameKey, phone, courtId, size, (pageNo - 1) * size);
         html(ctx, AdminView.page(year, rows, db.courts(),
                 q == null ? "" : q, phone == null ? "" : phone, courtId,
-                filtered, total, pageNo, PAGE_SIZE, trimOrNull(ctx.queryParam("msg"))));
+                filtered, total, pageNo, size, trimOrNull(ctx.queryParam("msg"))));
     }
 
     private static void adminLogin(Context ctx) {
@@ -417,8 +420,7 @@ public final class App {
             rows = db.all();
             suffix = "";
         }
-        List<String> headers = List.of("#", "المحكمة", "اسم الموظف", "رقم الواتساب",
-                "آي بي الجهاز", "ماك الجهاز", "جيت واي الراوتر", "ماك الراوتر", "وقت التسجيل");
+        List<String> headers = AdminView.COLUMNS;
         List<String[]> data = new ArrayList<>();
         for (Map<String, Object> r : rows) {
             data.add(new String[]{
