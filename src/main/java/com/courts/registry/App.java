@@ -13,6 +13,7 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.sql.SQLException;
 import java.time.OffsetDateTime;
+import java.time.Year;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -35,7 +36,7 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public final class App {
 
-    static final String VERSION = "1.0.3";
+    static final String VERSION = "1.0.4";
 
     private static Db db;
     private static NetInfo net;
@@ -48,7 +49,6 @@ public final class App {
     static {
         ASSET_TYPES.put("emblem.png", "image/png");
         ASSET_TYPES.put("scales.png", "image/png");
-        ASSET_TYPES.put("footer-logo.png", "image/png");
         ASSET_TYPES.put("watermark.png", "image/png");
         ASSET_TYPES.put("favicon.ico", "image/x-icon");
         ASSET_TYPES.put("jf-flat.woff", "font/woff");
@@ -78,7 +78,7 @@ public final class App {
         Javalin app = Javalin.create(config -> {
             config.showJavalinBanner = false;
             config.http.defaultContentType = "application/json; charset=utf-8";
-            // Identity assets (emblem, scales icon, JF Flat and AGA fonts) ship inside the jar
+            // Identity assets (emblem, scales icon, JF Flat, notie) ship inside the jar
             // and are served by the /assets route below.
         });
 
@@ -294,7 +294,9 @@ public final class App {
                 indexHtml = "<!doctype html><meta charset=\"utf-8\"><h1>index.html غير موجود في الجرة</h1>";
             }
         }
-        return indexHtml;
+        // The copyright year is the machine's own date, stamped on every request, so it
+        // becomes 2027 by itself on 1 January with nothing to edit and no restart.
+        return indexHtml.replace("{{YEAR}}", Integer.toString(Year.now().getValue()));
     }
 
     private static void banner(int port, Path dbFile, CourtSeed seed, int courts) {
