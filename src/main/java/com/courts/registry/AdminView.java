@@ -1,0 +1,442 @@
+package com.courts.registry;
+
+import java.util.List;
+import java.util.Map;
+
+/**
+ * The admin page: a password screen and, behind it, the table of registrations.
+ *
+ * Same identity as the registration page on purpose — the ministry labels, the emblem, the gold
+ * band, the card, JF Flat, the footer and the year from the machine clock — so the two pages read
+ * as one system. Rendering happens on the server; the only JavaScript is the modal plumbing and
+ * the Wezarti confirm before a delete.
+ */
+final class AdminView {
+
+    private AdminView() {
+    }
+
+    // ------------------------------------------------------------------ login
+
+    static String login(int year, String error) {
+        StringBuilder sb = new StringBuilder(head("لوحة الإدارة — وزارة العدل"));
+        sb.append("<body>\n<div class=\"band\"></div>\n<main class=\"page\">\n");
+        sb.append("<section class=\"card narrow\">\n");
+        sb.append("<img class=\"emblem\" src=\"/assets/emblem.png\" alt=\"شعار وزارة العدل\">\n");
+        sb.append("<div class=\"org\">جمهورية مصر العربية — وزارة العدل</div>\n");
+        sb.append("<div class=\"sector\">قطاع التفتيش القضائي</div>\n");
+        sb.append("<h1>لوحة الإدارة</h1>\n");
+        sb.append("<div class=\"rule\"></div>\n");
+        sb.append("<form method=\"post\" action=\"/admin/login\" autocomplete=\"off\">\n");
+        sb.append("<label class=\"label\" for=\"password\">كلمة المرور</label>\n");
+        sb.append("<input class=\"input\" id=\"password\" name=\"password\" type=\"password\"")
+          .append(" autocomplete=\"current-password\" autofocus required>\n");
+        if (error != null && !error.isEmpty()) {
+            sb.append("<div class=\"error\">").append(esc(error)).append("</div>\n");
+        }
+        sb.append("<button class=\"btn\" type=\"submit\">دخول</button>\n");
+        sb.append("</form>\n");
+        sb.append("<p class=\"hint\">كلمة المرور بتظهر في نافذة الأوامر (السوداء) وقت تشغيل البرنامج،")
+          .append(" وبتتغيّر مع كل تشغيل جديد.</p>\n");
+        sb.append("</section>\n");
+        sb.append(footer(year));
+        sb.append("</main>\n</body>\n</html>\n");
+        return sb.toString();
+    }
+
+    // ------------------------------------------------------------------- table
+
+    static String page(int year,
+                       List<Map<String, Object>> rows,
+                       List<Map<String, Object>> courts,
+                       String qName, String qPhone, Long courtId,
+                       int filtered, int total, int pageNo, int pageSize,
+                       String message) {
+        StringBuilder sb = new StringBuilder(head("لوحة الإدارة — وزارة العدل"));
+        sb.append("<body class=\"admin\">\n<div class=\"band\"></div>\n<main class=\"page\">\n");
+        sb.append("<section class=\"card wide\">\n");
+        sb.append("<div class=\"head-row\">\n");
+        sb.append("<img class=\"emblem small\" src=\"/assets/emblem.png\" alt=\"شعار وزارة العدل\">\n");
+        sb.append("<div class=\"head-text\"><div class=\"org\">جمهورية مصر العربية — وزارة العدل</div>")
+          .append("<div class=\"sector\">قطاع التفتيش القضائي</div>")
+          .append("<h1>بيانات الموظفين المسجلين</h1></div>\n");
+        sb.append("<form method=\"post\" action=\"/admin/logout\" class=\"logout\">")
+          .append("<button class=\"btn ghost\" type=\"submit\">خروج</button></form>\n");
+        sb.append("</div>\n<div class=\"rule\"></div>\n");
+
+        sb.append("<div class=\"stats\">")
+          .append("<span>إجمالي المسجلين: <b>").append(total).append("</b></span>")
+          .append("<span>عدد النتائج الحالية: <b>").append(filtered).append("</b></span>")
+          .append("</div>\n");
+
+        sb.append("<form class=\"filters\" method=\"get\" action=\"/admin\">\n");
+        sb.append("<div class=\"field\"><label for=\"q\">الاسم</label>")
+          .append("<input class=\"input\" id=\"q\" name=\"q\" value=\"").append(esc(qName)).append("\"")
+          .append(" placeholder=\"جزء من الاسم\"></div>\n");
+        sb.append("<div class=\"field\"><label for=\"phone\">رقم الواتساب</label>")
+          .append("<input class=\"input mono\" id=\"phone\" name=\"phone\" value=\"").append(esc(qPhone)).append("\"")
+          .append(" placeholder=\"010…\" inputmode=\"numeric\"></div>\n");
+        sb.append("<div class=\"field\"><label for=\"court\">المحكمة</label><select class=\"input\" id=\"court\" name=\"court\">")
+          .append("<option value=\"\">كل المحاكم</option>");
+        for (Map<String, Object> c : courts) {
+            long id = ((Number) c.get("id")).longValue();
+            sb.append("<option value=\"").append(id).append('"')
+              .append(courtId != null && courtId == id ? " selected" : "")
+              .append('>').append(esc(String.valueOf(c.get("name")))).append("</option>");
+        }
+        sb.append("</select></div>\n");
+        sb.append("<div class=\"actions\">")
+          .append("<button class=\"btn\" type=\"submit\">بحث</button>")
+          .append("<a class=\"btn ghost\" href=\"/admin\">مسح</a>")
+          .append("</div>\n");
+        sb.append("</form>\n");
+
+        String query = queryString(qName, qPhone, courtId);
+        sb.append("<div class=\"exports\">")
+          .append("<a class=\"btn ghost\" href=\"/admin/export.xlsx?scope=filtered")
+          .append(query.isEmpty() ? "" : "&" + esc(query)).append("\">")
+          .append("تصدير النتيجة الحالية إلى Excel</a>")
+          .append("<a class=\"btn ghost\" href=\"/admin/export.xlsx?scope=all\">تصدير كل الجدول إلى Excel</a>")
+          .append("</div>\n");
+
+        sb.append("<div class=\"table-wrap\">\n<table class=\"grid\">\n<thead><tr>")
+          .append("<th>#</th><th>المحكمة</th><th>اسم الموظف</th><th>رقم الواتساب</th>")
+          .append("<th>آي بي الجهاز</th><th>ماك الجهاز</th><th>جيت واي الراوتر</th><th>ماك الراوتر</th>")
+          .append("<th>وقت التسجيل</th><th>أدوات</th>")
+          .append("</tr></thead>\n<tbody>\n");
+
+        if (rows.isEmpty()) {
+            sb.append("<tr><td colspan=\"10\" class=\"empty\">مفيش نتائج مطابقة.</td></tr>\n");
+        }
+        for (Map<String, Object> r : rows) {
+            String name = str(r.get("employee_name"));
+            String court = str(r.get("court_name"));
+            String phone = str(r.get("phone"));
+            String deviceIp = str(r.get("device_ip"));
+            String deviceMac = str(r.get("device_mac"));
+            String gateway = str(r.get("router_gateway"));
+            String routerMac = str(r.get("router_mac"));
+            String createdAt = str(r.get("created_at"));
+            long id = ((Number) r.get("id")).longValue();
+            long rowCourtId = ((Number) r.get("court_id")).longValue();
+
+            sb.append("<tr data-id=\"").append(id).append("\"")
+              .append(" data-court-id=\"").append(rowCourtId).append("\"")
+              .append(" data-court=\"").append(esc(court)).append("\"")
+              .append(" data-name=\"").append(esc(name)).append("\"")
+              .append(" data-phone=\"").append(esc(phone)).append("\"")
+              .append(" data-device-ip=\"").append(esc(deviceIp)).append("\"")
+              .append(" data-device-mac=\"").append(esc(deviceMac)).append("\"")
+              .append(" data-gateway=\"").append(esc(gateway)).append("\"")
+              .append(" data-router-mac=\"").append(esc(routerMac)).append("\"")
+              .append(" data-created=\"").append(esc(prettyWhen(createdAt))).append("\">");
+            sb.append("<td class=\"num\">").append(id).append("</td>");
+            sb.append("<td>").append(esc(court)).append("</td>");
+            sb.append("<td class=\"name\">").append(esc(name)).append("</td>");
+            sb.append("<td class=\"mono\">").append(esc(phone)).append("</td>");
+            sb.append("<td class=\"mono\">").append(orDash(deviceIp)).append("</td>");
+            sb.append("<td class=\"mono\">").append(orDash(deviceMac)).append("</td>");
+            sb.append("<td class=\"mono\">").append(orDash(gateway)).append("</td>");
+            sb.append("<td class=\"mono\">").append(orDash(routerMac)).append("</td>");
+            sb.append("<td class=\"mono when\">").append(esc(prettyWhen(createdAt))).append("</td>");
+            sb.append("<td class=\"tools\">")
+              .append("<button type=\"button\" class=\"mini\" data-view>عرض</button>")
+              .append("<button type=\"button\" class=\"mini edit\" data-edit>تعديل</button>")
+              .append("<button type=\"button\" class=\"mini danger\" data-delete>حذف</button>")
+              .append("</td>");
+            sb.append("</tr>\n");
+        }
+        sb.append("</tbody></table>\n</div>\n");
+
+        sb.append(pager(qName, qPhone, courtId, filtered, pageNo, pageSize));
+        sb.append("</section>\n");
+        sb.append(footer(year));
+        sb.append("</main>\n");
+
+        // ---- view modal
+        sb.append("<div class=\"modal\" id=\"viewModal\" hidden>\n")
+          .append("<div class=\"modal-card\">\n")
+          .append("<h2>تفاصيل التسجيل</h2>\n")
+          .append("<dl class=\"details\" id=\"viewBody\"></dl>\n")
+          .append("<div class=\"modal-actions\"><button class=\"btn\" type=\"button\" data-close>إغلاق</button></div>\n")
+          .append("</div>\n</div>\n");
+
+        // ---- edit modal
+        sb.append("<div class=\"modal\" id=\"editModal\" hidden>\n<div class=\"modal-card\">\n")
+          .append("<h2>تعديل بيانات التسجيل</h2>\n")
+          .append("<form method=\"post\" action=\"/admin/update\" id=\"editForm\" autocomplete=\"off\">\n")
+          .append("<input type=\"hidden\" name=\"id\" id=\"editId\">\n")
+          .append("<input type=\"hidden\" name=\"back\" value=\"").append(esc(query)).append("\">\n")
+          .append("<div class=\"field block\"><label for=\"editCourt\">المحكمة</label><select class=\"input\" id=\"editCourt\" name=\"court\">");
+        for (Map<String, Object> c : courts) {
+            long id = ((Number) c.get("id")).longValue();
+            sb.append("<option value=\"").append(id).append("\">")
+              .append(esc(String.valueOf(c.get("name")))).append("</option>");
+        }
+        sb.append("</select></div>\n")
+          .append("<div class=\"field block\"><label for=\"editName\">اسم الموظف</label>")
+          .append("<input class=\"input\" id=\"editName\" name=\"name\" maxlength=\"80\" required></div>\n")
+          .append("<div class=\"field block\"><label for=\"editPhone\">رقم الواتساب</label>")
+          .append("<input class=\"input mono\" id=\"editPhone\" name=\"phone\" inputmode=\"numeric\" maxlength=\"20\" required></div>\n")
+          .append("<div class=\"modal-actions\">")
+          .append("<button class=\"btn\" type=\"submit\">حفظ التعديل</button>")
+          .append("<button class=\"btn ghost\" type=\"button\" data-close>إلغاء</button>")
+          .append("</div>\n</form>\n</div>\n</div>\n");
+
+        sb.append("<form method=\"post\" action=\"/admin/delete\" id=\"deleteForm\" hidden>")
+          .append("<input type=\"hidden\" name=\"id\" id=\"deleteId\">")
+          .append("<input type=\"hidden\" name=\"back\" value=\"").append(esc(query)).append("\">")
+          .append("</form>\n");
+
+        sb.append(script(message));
+        sb.append("</body>\n</html>\n");
+        return sb.toString();
+    }
+
+    // ------------------------------------------------------------------ parts
+
+    private static String pager(String qName, String qPhone, Long courtId, int filtered, int pageNo, int pageSize) {
+        int pages = Math.max(1, (int) Math.ceil(filtered / (double) pageSize));
+        if (pages <= 1) return "";
+        StringBuilder sb = new StringBuilder("<div class=\"pager\">");
+        String qs = queryString(qName, qPhone, courtId);
+        String base = "/admin?" + (qs.isEmpty() ? "" : qs + "&");
+        if (pageNo > 1) {
+            sb.append("<a class=\"btn ghost\" href=\"").append(esc(base + "page=" + (pageNo - 1))).append("\">السابق</a>");
+        }
+        sb.append("<span class=\"pageno\">صفحة ").append(pageNo).append(" من ").append(pages).append("</span>");
+        if (pageNo < pages) {
+            sb.append("<a class=\"btn ghost\" href=\"").append(esc(base + "page=" + (pageNo + 1))).append("\">التالي</a>");
+        }
+        sb.append("</div>");
+        return sb.toString();
+    }
+
+    private static String queryString(String qName, String qPhone, Long courtId) {
+        StringBuilder sb = new StringBuilder();
+        if (qName != null && !qName.isBlank()) sb.append("q=").append(url(qName)).append('&');
+        if (qPhone != null && !qPhone.isBlank()) sb.append("phone=").append(url(qPhone)).append('&');
+        if (courtId != null) sb.append("court=").append(courtId).append('&');
+        if (sb.length() > 0) sb.setLength(sb.length() - 1);
+        return sb.toString();
+    }
+
+    private static String footer(int year) {
+        return "<footer class=\"foot\">\n"
+                + "<div class=\"who\">جمهورية مصر العربية — وزارة العدل — قطاع التفتيش القضائي</div>\n"
+                + "<div>جميع الحقوق محفوظة © وزارة العدل " + year + "</div>\n"
+                + "</footer>\n";
+    }
+
+    private static String head(String title) {
+        return "<!doctype html>\n<html lang=\"ar\" dir=\"rtl\">\n<head>\n"
+                + "<meta charset=\"utf-8\">\n"
+                + "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n"
+                + "<meta name=\"robots\" content=\"noindex\">\n"
+                + "<meta name=\"theme-color\" content=\"#AD8D42\">\n"
+                + "<title>" + esc(title) + "</title>\n"
+                + "<link rel=\"icon\" type=\"image/png\" href=\"/assets/scales.png\">\n"
+                + "<link rel=\"shortcut icon\" href=\"/assets/favicon.ico\">\n"
+                + "<link rel=\"preload\" as=\"font\" type=\"font/woff\" href=\"/assets/jf-flat.woff\" crossorigin>\n"
+                + "<link rel=\"stylesheet\" href=\"/assets/notie.css\">\n"
+                + "<style>" + css() + "</style>\n</head>\n";
+    }
+
+    private static String css() {
+        return ""
+            + "@font-face{font-family:\"JF Flat\";src:url(\"/assets/jf-flat.woff\") format(\"woff\");"
+            + "font-weight:normal;font-style:normal;font-display:swap}"
+            + ":root{--gold:#AD8D42;--gold-dark:#8C7133;--gold-light:#D6BF88;--olive:#4C5717;"
+            + "--cream:#F7F4EC;--cream-line:#E6DCC4;--ink:#000;--body:#333;--muted:#6B6B6B;--brick:#8B2500}"
+            + "*{box-sizing:border-box}"
+            + "html,body{margin:0;padding:0}"
+            + "body{background:#fff;color:var(--body);font-family:\"JF Flat\",\"Segoe UI\",Tahoma,Arial,sans-serif;"
+            + "font-size:16px;line-height:1.7;-webkit-text-size-adjust:100%}"
+            + ".band{position:fixed;top:0;right:0;left:0;height:29vh;min-height:180px;background:var(--gold);"
+            + "border-bottom:4px solid var(--gold-dark);z-index:1}"
+            + ".page{position:relative;z-index:2;padding:52px 16px 28px;max-width:1500px;margin:0 auto}"
+            + ".card{background:#fff;border-radius:16px;border-top:5px solid var(--ink);"
+            + "border-bottom:5px solid var(--gold);box-shadow:3px 3px 4px rgba(34,34,34,.25);padding:26px 26px 18px}"
+            + ".card.narrow{max-width:430px;margin:6vh auto 0;text-align:center;padding:30px 30px 22px}"
+            + ".card.wide{max-width:1420px;margin:0 auto}"
+            + ".emblem{width:104px;height:104px;display:block;margin:0 auto 8px}"
+            + ".emblem.small{width:64px;height:64px;margin:0}"
+            + ".org{font-size:14px;font-weight:700;color:var(--olive)}"
+            + ".sector{font-size:13px;font-weight:700;color:var(--gold-dark);margin-top:2px}"
+            + "h1{font-family:\"JF Flat\",\"Segoe UI\",Tahoma,sans-serif;font-size:24px;font-weight:700;"
+            + "margin:8px 0 0;color:var(--ink)}"
+            + ".rule{height:3px;background:var(--gold);border-radius:2px;margin:14px 0 18px}"
+            + ".label{display:block;text-align:right;font-size:14px;font-weight:700;color:var(--olive);margin:0 0 6px}"
+            + ".input{width:100%;padding:11px 13px;font-family:inherit;font-size:16px;color:var(--body);"
+            + "background:var(--cream);border:1px solid var(--cream-line);border-radius:10px;outline:none}"
+            + ".input:focus{border-color:var(--gold);background:#fff;box-shadow:0 0 0 3px rgba(173,141,66,.15)}"
+            + ".btn{display:inline-block;width:100%;padding:12px 18px;font-family:inherit;font-size:16px;font-weight:700;"
+            + "color:#fff;background:var(--gold);border:0;border-radius:10px;cursor:pointer;text-decoration:none;text-align:center}"
+            + ".btn:hover{background:var(--gold-dark)}"
+            + ".btn.ghost{background:#fff;color:var(--olive);border:1px solid var(--cream-line)}"
+            + ".btn.ghost:hover{background:var(--cream)}"
+            + ".error{margin:10px 0 0;padding:9px 12px;border-radius:10px;background:#FBEDE7;color:var(--brick);"
+            + "font-size:14px;font-weight:700}"
+            + ".hint{margin:16px 0 0;font-size:12.5px;color:var(--muted);line-height:1.9}"
+            + ".muted{color:var(--muted)}"
+            + ".mono{font-family:\"Consolas\",\"Courier New\",monospace;direction:ltr;unicode-bidi:embed;font-size:13px}"
+            + ".head-row{display:flex;align-items:center;gap:14px}"
+            + ".head-text{flex:1}"
+            + ".head-text h1{font-size:21px;margin:4px 0 0}"
+            + ".logout{width:auto}"
+            + ".logout .btn{width:auto;padding:8px 18px;font-size:14px}"
+            + ".stats{display:flex;gap:18px;flex-wrap:wrap;font-size:14px;color:var(--olive);font-weight:700;margin:0 0 12px}"
+            + ".stats b{color:var(--ink)}"
+            + ".filters{display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end;margin:0 0 10px;"
+            + "background:var(--cream);border:1px solid var(--cream-line);border-radius:12px;padding:12px}"
+            + ".filters .field{flex:1;min-width:170px}"
+            + ".filters .field label{display:block;font-size:13px;font-weight:700;color:var(--olive);margin:0 0 4px}"
+            + ".filters .actions{display:flex;gap:8px;width:auto}"
+            + ".filters .actions .btn{width:auto;padding:11px 20px}"
+            + ".exports{display:flex;gap:10px;flex-wrap:wrap;margin:0 0 14px}"
+            + ".exports .btn{width:auto;flex:0 0 auto;white-space:nowrap;padding:9px 16px;font-size:14px}"
+            + ".table-wrap{overflow-x:auto;border:1px solid var(--cream-line);border-radius:12px}"
+            + "table.grid{width:100%;border-collapse:collapse;font-size:14px;min-width:1050px}"
+            + "table.grid th{background:var(--cream);color:var(--olive);font-weight:700;font-size:13px;"
+            + "padding:10px 8px;border-bottom:2px solid var(--gold-light);white-space:nowrap;text-align:right}"
+            + "table.grid td{padding:9px 8px;border-bottom:1px solid var(--cream-line);vertical-align:middle}"
+            + "table.grid tr:last-child td{border-bottom:0}"
+            + "table.grid tbody tr:hover{background:#FCFAF4}"
+            + "table.grid td.num{color:var(--muted);width:52px}"
+            + "table.grid td.name{font-weight:700;color:var(--ink);min-width:150px}"
+            + "table.grid td.when{white-space:nowrap;color:var(--muted)}"
+            + "table.grid td.tools{white-space:nowrap}"
+            + "table.grid td.empty{text-align:center;color:var(--muted);padding:26px}"
+            + ".mini{padding:5px 10px;margin-left:5px;font-family:inherit;font-size:12.5px;font-weight:700;"
+            + "border-radius:8px;border:1px solid var(--cream-line);background:#fff;color:var(--olive);cursor:pointer}"
+            + ".mini:hover{background:var(--cream)}"
+            + ".mini.edit{border-color:var(--gold-light);color:var(--gold-dark)}"
+            + ".mini.danger{border-color:#E7C6B8;color:var(--brick)}"
+            + ".mini.danger:hover{background:#FBEDE7}"
+            + ".pager{display:flex;gap:12px;align-items:center;justify-content:center;margin:14px 0 0}"
+            + ".pager .btn{width:auto;padding:8px 18px;font-size:14px}"
+            + ".pageno{font-size:13px;color:var(--muted)}"
+            + ".foot{margin-top:18px;text-align:center;color:var(--muted);font-size:12.5px;line-height:1.7}"
+            + ".foot .who{color:var(--olive);font-weight:700}"
+            + ".modal{position:fixed;inset:0;z-index:60;background:rgba(0,0,0,.45);display:flex;"
+            + "align-items:center;justify-content:center;padding:18px}"
+            + ".modal[hidden]{display:none}"
+            + ".modal-card{background:#fff;border-radius:16px;border-top:5px solid var(--ink);"
+            + "border-bottom:5px solid var(--gold);box-shadow:3px 3px 6px rgba(0,0,0,.3);padding:22px 24px;"
+            + "width:100%;max-width:520px;max-height:88vh;overflow:auto}"
+            + ".modal-card h2{font-size:19px;margin:0 0 14px;color:var(--ink)}"
+            + ".details{display:grid;grid-template-columns:1fr 1fr;gap:8px 14px;margin:0 0 16px}"
+            + ".details dt{font-size:12.5px;color:var(--muted);font-weight:700}"
+            + ".details dd{margin:0 0 8px;font-size:14px;color:var(--ink);word-break:break-word}"
+            + ".modal-actions{display:flex;gap:10px;justify-content:flex-start;margin-top:6px}"
+            + ".modal-actions .btn{width:auto;padding:10px 22px}"
+            + ".field.block{margin:0 0 12px}"
+            + "@media (max-width:700px){.page{padding:34px 10px 22px}.card{padding:18px 14px 14px}"
+            + ".head-row{flex-wrap:wrap}.head-text h1{font-size:18px}.filters .field{min-width:100%}}";
+    }
+
+    private static String script(String message) {
+        return "<script src=\"/assets/notie.js\"></script>\n<script>\n(function(){\n"
+            + "var viewModal=document.getElementById('viewModal'),editModal=document.getElementById('editModal');\n"
+            + "var editForm=document.getElementById('editForm'),deleteForm=document.getElementById('deleteForm');\n"
+            + "function open(m){m.hidden=false}\nfunction close(){viewModal.hidden=true;editModal.hidden=true}\n"
+            + "document.querySelectorAll('[data-close]').forEach(function(b){b.addEventListener('click',close)});\n"
+            + "[viewModal,editModal].forEach(function(m){m.addEventListener('click',function(e){if(e.target===m)close()})});\n"
+            + "document.addEventListener('keydown',function(e){if(e.key==='Escape')close()});\n"
+            + "var LABELS=[['المحكمة','court'],['اسم الموظف','name'],['رقم الواتساب','phone'],['آي بي الجهاز','deviceIp'],"
+            + "['ماك الجهاز','deviceMac'],['جيت واي الراوتر','gateway'],['ماك الراوتر','routerMac'],['وقت التسجيل','created']];\n"
+            + "document.querySelectorAll('[data-view]').forEach(function(b){b.addEventListener('click',function(){\n"
+            + "  var tr=b.closest('tr'),body=document.getElementById('viewBody');body.innerHTML='';\n"
+            + "  LABELS.forEach(function(p){\n"
+            + "    var v=tr.getAttribute('data-'+p[1].replace(/[A-Z]/g,function(c){return '-'+c.toLowerCase()}))||'—';\n"
+            + "    var dt=document.createElement('dt');dt.textContent=p[0];\n"
+            + "    var dd=document.createElement('dd');dd.textContent=v;\n"
+            + "    if(['phone','deviceIp','deviceMac','gateway','routerMac','created'].indexOf(p[1])>=0)dd.className='mono';\n"
+            + "    body.appendChild(dt);body.appendChild(dd);\n"
+            + "  });\n"
+            + "  open(viewModal);\n"
+            + "})});\n"
+            + "document.querySelectorAll('[data-edit]').forEach(function(b){b.addEventListener('click',function(){\n"
+            + "  var tr=b.closest('tr');\n"
+            + "  document.getElementById('editId').value=tr.getAttribute('data-id');\n"
+            + "  document.getElementById('editCourt').value=tr.getAttribute('data-court-id');\n"
+            + "  document.getElementById('editName').value=tr.getAttribute('data-name');\n"
+            + "  document.getElementById('editPhone').value=tr.getAttribute('data-phone');\n"
+            + "  open(editModal);\n"
+            + "})});\n"
+            + "document.querySelectorAll('[data-delete]').forEach(function(b){b.addEventListener('click',function(){\n"
+            + "  var tr=b.closest('tr'),id=tr.getAttribute('data-id'),name=tr.getAttribute('data-name');\n"
+            + "  var ask='حذف تسجيل «'+name+'» نهائيًا؟ مش هينفع نرجّعه.';\n"
+            + "  function go(){document.getElementById('deleteId').value=id;deleteForm.submit();}\n"
+            + "  if(window.notie&&notie.confirm){notie.confirm({text:ask,submitText:'حذف',cancelText:'إلغاء',submit:go,cancel:function(){}});}\n"
+            + "  else if(confirm(ask)){go();}\n"
+            + "})});\n"
+            + "var msg=" + jsString(message) + ";\n"
+            + "if(msg&&window.notie&&notie.alert){\n"
+            + "  var m={updated:['تم حفظ التعديل.',1],deleted:['تم حذف التسجيل.',1],invalid:['البيانات مش صحيحة، راجع الاسم والرقم.',3],"
+            + "dup_name:['الاسم مسجّل بالفعل لموظف تاني.',3],dup_phone:['رقم الواتساب مسجّل بالفعل.',3],notfound:['التسجيل مش موجود، حدّث الصفحة.',3]};\n"
+            + "  var v=m[msg];if(v){notie.alert({type:v[1],text:v[0],time:4});}\n"
+            + "}\n"
+            + "})();\n</script>\n";
+    }
+
+    // ------------------------------------------------------------------ utils
+
+    private static String str(Object value) {
+        return value == null ? "" : String.valueOf(value);
+    }
+
+    private static String orDash(String value) {
+        return value == null || value.isBlank() ? "<span class=\"muted\">—</span>" : esc(value);
+    }
+
+    /** 2026-12-22T00:16:12.345+02:00 → 2026-12-22 00:16 */
+    static String prettyWhen(String iso) {
+        if (iso == null || iso.isBlank()) return "—";
+        String value = iso.replace('T', ' ');
+        int dot = value.indexOf('.');
+        if (dot > 0) {
+            int end = value.indexOf('+', dot);
+            if (end < 0) end = value.indexOf('Z', dot);
+            if (end < 0) end = value.length();
+            value = value.substring(0, dot) + value.substring(end);
+        }
+        return value.length() > 16 ? value.substring(0, 16) : value;
+    }
+
+    private static String jsString(String value) {
+        if (value == null || value.isEmpty()) return "''";
+        return "'" + value.replace("\\", "\\\\").replace("'", "\\'").replace("\n", " ") + "'";
+    }
+
+    private static String url(String value) {
+        StringBuilder sb = new StringBuilder();
+        for (byte b : value.getBytes(java.nio.charset.StandardCharsets.UTF_8)) {
+            int c = b & 0xFF;
+            if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')
+                    || c == '-' || c == '_' || c == '.' || c == '~') {
+                sb.append((char) c);
+            } else {
+                sb.append('%').append(String.format("%02X", c));
+            }
+        }
+        return sb.toString();
+    }
+
+    static String esc(String value) {
+        if (value == null) return "";
+        StringBuilder sb = new StringBuilder(value.length() + 16);
+        for (int i = 0; i < value.length(); i++) {
+            char c = value.charAt(i);
+            switch (c) {
+                case '&': sb.append("&amp;"); break;
+                case '<': sb.append("&lt;"); break;
+                case '>': sb.append("&gt;"); break;
+                case '"': sb.append("&quot;"); break;
+                case '\'': sb.append("&#39;"); break;
+                default: sb.append(c);
+            }
+        }
+        return sb.toString();
+    }
+}

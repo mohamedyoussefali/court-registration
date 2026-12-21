@@ -14,8 +14,10 @@ import java.nio.file.Paths;
 import java.sql.SQLException;
 import java.time.OffsetDateTime;
 import java.time.Year;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -36,12 +38,23 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public final class App {
 
-    static final String VERSION = "1.0.4";
+    static final String VERSION = "1.1.0";
 
     private static Db db;
     private static NetInfo net;
     private static boolean trustProxy;
     private static String indexHtml;
+
+    // ---- admin session state (in memory: a restart logs the admin out, nothing else changes)
+    private static final String SESSION_COOKIE = "cr_admin";
+    private static final long SESSION_MS = 12L * 60L * 60L * 1000L;   // 12 hours
+    private static final int PAGE_SIZE = 50;
+    private static final int MAX_FAILS = 10;                          // per IP
+    private static final long FAIL_WINDOW_MS = 5L * 60L * 1000L;
+    private static final Map<String, Long> SESSIONS = new ConcurrentHashMap<>();
+    /** Hash of this run's admin password. Never stored, never printed; a restart replaces it. */
+    private static String adminHash;
+    private static final Map<String, Deque<Long>> LOGIN_FAILS = new ConcurrentHashMap<>();
 
     private static final Map<String, String> ASSET_TYPES = new HashMap<>();
     private static final Map<String, byte[]> ASSETS = new ConcurrentHashMap<>();
@@ -75,6 +88,10 @@ public final class App {
         CourtSeed seed = CourtSeed.load(dataDir);
         int courtCount = seed.apply(db);
 
+        // ---- admin password: fresh for this run, hash only, printed once in the banner
+        String adminPassword = Password.random(16);
+        adminHash = Password.hash(adminPassword);
+
         Javalin app = Javalin.create(config -> {
             config.showJavalinBanner = false;
             config.http.defaultContentType = "application/json; charset=utf-8";
@@ -90,8 +107,15 @@ public final class App {
         app.post("/api/register", App::register);
         app.get("/api/records.csv", App::recordsCsv);
 
+        app.get("/admin", App::adminPage);
+        app.post("/admin/login", App::adminLogin);
+        app.post("/admin/logout", App::adminLogout);
+        app.get("/admin/export.xlsx", App::adminExport);
+        app.post("/admin/update", App::adminUpdate);
+        app.post("/admin/delete", App::adminDelete);
+
         app.start("0.0.0.0", port);
-        banner(port, dbFile, seed, courtCount);
+        banner(port, dbFile, seed, courtCount, adminPassword);
     }
 
     // ---------------------------------------------------------------- routes
@@ -285,6 +309,229 @@ public final class App {
         return value == null || value.trim().isEmpty() ? null : value.trim();
     }
 
+    // ------------------------------------------------------------------ admin
+
+    private static boolean isAdmin(Context ctx) {
+        String token = ctx.cookie(SESSION_COOKIE);
+        if (token == null || token.isEmpty()) return false;
+        Long expires = SESSIONS.get(token);
+        if (expires == null) return false;
+        if (expires < System.currentTimeMillis()) {
+            SESSIONS.remove(token);
+            return false;
+        }
+        SESSIONS.put(token, System.currentTimeMillis() + SESSION_MS);
+        return true;
+    }
+
+    private static void startSession(Context ctx) {
+        String token = Password.token();
+        SESSIONS.put(token, System.currentTimeMillis() + SESSION_MS);
+        ctx.header("Set-Cookie", SESSION_COOKIE + "=" + token
+                + "; Path=/; HttpOnly; SameSite=Lax; Max-Age=" + (SESSION_MS / 1000));
+    }
+
+    private static void endSession(Context ctx) {
+        String token = ctx.cookie(SESSION_COOKIE);
+        if (token != null) SESSIONS.remove(token);
+        ctx.header("Set-Cookie", SESSION_COOKIE + "=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0");
+    }
+
+    private static boolean tooManyFails(String ip) {
+        Deque<Long> fails = LOGIN_FAILS.get(ip);
+        if (fails == null) return false;
+        long cutoff = System.currentTimeMillis() - FAIL_WINDOW_MS;
+        synchronized (fails) {
+            while (!fails.isEmpty() && fails.peekFirst() < cutoff) fails.pollFirst();
+            return fails.size() >= MAX_FAILS;
+        }
+    }
+
+    private static void recordFail(String ip) {
+        Deque<Long> fails = LOGIN_FAILS.computeIfAbsent(ip, key -> new ArrayDeque<>());
+        synchronized (fails) {
+            fails.addLast(System.currentTimeMillis());
+            while (fails.size() > MAX_FAILS + 5) fails.pollFirst();
+        }
+    }
+
+    private static void adminPage(Context ctx) {
+        int year = Year.now().getValue();
+        if (!isAdmin(ctx)) {
+            html(ctx, AdminView.login(year, null));
+            return;
+        }
+        String q = trimOrNull(ctx.queryParam("q"));
+        String phone = digitsOnly(ctx.queryParam("phone"));
+        Long courtId = longOrNull(ctx.queryParam("court"));
+        String nameKey = q == null ? null : Validation.nameKey(q);
+        int total = db.total();
+        int filtered = db.count(nameKey, phone, courtId);
+        int pageNo = Math.max(1, intOrNull(ctx.queryParam("page"), 1));
+        List<Map<String, Object>> rows = db.search(nameKey, phone, courtId, PAGE_SIZE, (pageNo - 1) * PAGE_SIZE);
+        html(ctx, AdminView.page(year, rows, db.courts(),
+                q == null ? "" : q, phone == null ? "" : phone, courtId,
+                filtered, total, pageNo, PAGE_SIZE, trimOrNull(ctx.queryParam("msg"))));
+    }
+
+    private static void adminLogin(Context ctx) {
+        int year = Year.now().getValue();
+        String ip = ctx.ip() == null ? "" : ctx.ip();
+        if (tooManyFails(ip)) {
+            ctx.status(429);
+            html(ctx, AdminView.login(year, "محاولات دخول كثيرة من الجهاز ده. استنى 5 دقايق وحاول تاني."));
+            return;
+        }
+        String password = ctx.formParam("password");
+        if (Password.verify(password, adminHash)) {
+            LOGIN_FAILS.remove(ip);
+            startSession(ctx);
+            ctx.redirect("/admin");
+            return;
+        }
+        recordFail(ip);
+        ctx.status(401);
+        html(ctx, AdminView.login(year, "كلمة المرور غير صحيحة."));
+    }
+
+    private static void adminLogout(Context ctx) {
+        endSession(ctx);
+        ctx.redirect("/admin");
+    }
+
+    private static void adminExport(Context ctx) {
+        if (!isAdmin(ctx)) {
+            ctx.redirect("/admin");
+            return;
+        }
+        boolean filteredOnly = "filtered".equals(ctx.queryParam("scope"));
+        List<Map<String, Object>> rows;
+        String suffix;
+        if (filteredOnly) {
+            String q = trimOrNull(ctx.queryParam("q"));
+            String phone = digitsOnly(ctx.queryParam("phone"));
+            Long courtId = longOrNull(ctx.queryParam("court"));
+            rows = db.search(q == null ? null : Validation.nameKey(q), phone, courtId, 1_000_000, 0);
+            suffix = "-filtered";
+        } else {
+            rows = db.all();
+            suffix = "";
+        }
+        List<String> headers = List.of("#", "المحكمة", "اسم الموظف", "رقم الواتساب",
+                "آي بي الجهاز", "ماك الجهاز", "جيت واي الراوتر", "ماك الراوتر", "وقت التسجيل");
+        List<String[]> data = new ArrayList<>();
+        for (Map<String, Object> r : rows) {
+            data.add(new String[]{
+                    String.valueOf(r.get("id")),
+                    str(r.get("court_name")),
+                    str(r.get("employee_name")),
+                    str(r.get("phone")),
+                    str(r.get("device_ip")),
+                    str(r.get("device_mac")),
+                    str(r.get("router_gateway")),
+                    str(r.get("router_mac")),
+                    AdminView.prettyWhen(str(r.get("created_at")))
+            });
+        }
+        byte[] book = Xlsx.build("المسجلين", headers, data, new int[]{6, 26, 26, 16, 17, 19, 17, 19, 20});
+        String stamp = OffsetDateTime.now().toLocalDate().toString();
+        ctx.contentType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+        ctx.header("Content-Disposition",
+                "attachment; filename=\"court-registrations" + suffix + "-" + stamp + ".xlsx\"");
+        ctx.result(book);
+    }
+
+    private static void adminUpdate(Context ctx) {
+        if (!isAdmin(ctx)) {
+            ctx.redirect("/admin");
+            return;
+        }
+        long id = longOrNull(ctx.formParam("id"), -1);
+        Long courtId = longOrNull(ctx.formParam("court"));
+        Map<String, Object> court = courtId == null ? null : db.court(courtId);
+        String name = Validation.displayName(ctx.formParam("name"));
+        String phone = Validation.phone(ctx.formParam("phone"));
+        String message;
+        if (id <= 0 || court == null || name == null || phone == null) {
+            message = "invalid";
+        } else {
+            String nameKey = Validation.nameKey(name);
+            try {
+                message = db.update(id, courtId, String.valueOf(court.get("name")), name, nameKey, phone)
+                        ? "updated" : "notfound";
+            } catch (SQLException e) {
+                Map<String, Object> byName = db.registrationByNameKey(nameKey);
+                Map<String, Object> byPhone = db.registrationByPhone(phone);
+                message = byName != null ? "dup_name" : (byPhone != null ? "dup_phone" : "invalid");
+            }
+        }
+        redirectBack(ctx, ctx.formParam("back"), message);
+    }
+
+    private static void adminDelete(Context ctx) {
+        if (!isAdmin(ctx)) {
+            ctx.redirect("/admin");
+            return;
+        }
+        long id = longOrNull(ctx.formParam("id"), -1);
+        boolean deleted = id > 0 && db.delete(id);
+        redirectBack(ctx, ctx.formParam("back"), deleted ? "deleted" : "notfound");
+    }
+
+    private static void redirectBack(Context ctx, String back, String message) {
+        String safe = back == null ? "" : back.replaceAll("[^A-Za-z0-9%=&._-]", "");
+        StringBuilder target = new StringBuilder("/admin");
+        if (!safe.isEmpty()) target.append('?').append(safe);
+        target.append(target.indexOf("?") >= 0 ? '&' : '?').append("msg=").append(message);
+        ctx.redirect(target.toString());
+    }
+
+    private static String str(Object value) {
+        return value == null ? "" : String.valueOf(value);
+    }
+
+    private static String trimOrNull(String value) {
+        if (value == null) return null;
+        String trimmed = value.trim();
+        return trimmed.isEmpty() ? null : trimmed;
+    }
+
+    /** Keeps digits only, converting Arabic-Indic and Persian digits, for the phone filter. */
+    private static String digitsOnly(String value) {
+        if (value == null) return null;
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < value.length(); i++) {
+            char c = value.charAt(i);
+            if (c >= '\u0660' && c <= '\u0669') sb.append((char) ('0' + (c - '\u0660')));
+            else if (c >= '\u06F0' && c <= '\u06F9') sb.append((char) ('0' + (c - '\u06F0')));
+            else if (c >= '0' && c <= '9') sb.append(c);
+        }
+        return sb.length() == 0 ? null : sb.toString();
+    }
+
+    private static Long longOrNull(String value) {
+        if (value == null || value.isBlank()) return null;
+        try {
+            return Long.parseLong(value.trim());
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    private static long longOrNull(String value, long fallback) {
+        Long parsed = longOrNull(value);
+        return parsed == null ? fallback : parsed;
+    }
+
+    private static int intOrNull(String value, int fallback) {
+        if (value == null || value.isBlank()) return fallback;
+        try {
+            return Integer.parseInt(value.trim());
+        } catch (NumberFormatException e) {
+            return fallback;
+        }
+    }
+
     private static String indexHtml() {
         if (indexHtml == null) {
             try (InputStream in = App.class.getResourceAsStream("/public/index.html")) {
@@ -299,7 +546,7 @@ public final class App {
         return indexHtml.replace("{{YEAR}}", Integer.toString(Year.now().getValue()));
     }
 
-    private static void banner(int port, Path dbFile, CourtSeed seed, int courts) {
+    private static void banner(int port, Path dbFile, CourtSeed seed, int courts, String adminPassword) {
         // Console output stays ASCII on purpose: a Windows console cannot render Arabic RTL,
         // so the Arabic lives in the page and the README, not here.
         StringBuilder sb = new StringBuilder();
@@ -312,8 +559,13 @@ public final class App {
             sb.append("  From another PC:    http://").append(ip).append(':').append(port).append('\n');
         }
         sb.append("  Database file:      ").append(dbFile).append("   (SQLite, created on first run)\n");
+        sb.append("  Admin page:         http://localhost:").append(port).append("/admin\n");
         sb.append("  Courts file:        ").append(seed.file()).append("   (").append(courts).append(" courts)\n");
         sb.append("  Data folder:        ").append(dbFile.getParent()).append('\n');
+        sb.append("------------------------------------------------------------\n");
+        sb.append("  Admin password for this run (it changes on every start):\n");
+        sb.append("      ").append(adminPassword).append('\n');
+        sb.append("  Write it down now. Only its hash is kept, in memory.\n");
         sb.append("============================================================\n\n");
         System.out.println(sb);
         System.out.flush();
