@@ -4,155 +4,270 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<link rel="icon" href="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='14' fill='%2314355f'/><text x='32' y='45' font-size='34' text-anchor='middle' fill='%23ffffff' font-family='Tahoma'>م</text></svg>">
-<title>تسجيل بيانات الموظفين</title>
+<meta name="theme-color" content="#AD8D42">
+<title>تسجيل بيانات الموظفين — وزارة العدل</title>
+<link rel="icon" type="image/png" href="/assets/scales.png">
+<link rel="preload" as="image" href="/assets/emblem.png">
+<link rel="preload" as="font" type="font/woff" href="/assets/jf-flat.woff" crossorigin>
 <style>
+  @font-face {
+    font-family: "JF Flat";
+    src: url("/assets/jf-flat.woff") format("woff");
+    font-weight: normal;
+    font-style: normal;
+    font-display: swap;
+  }
+  @font-face {
+    font-family: "AGA";
+    src: url("/assets/aga-granada.ttf") format("truetype");
+    font-weight: bold;
+    font-style: normal;
+    font-display: swap;
+  }
+
   :root {
-    --navy: #14355f;
-    --navy-dark: #0e2643;
-    --teal: #0f766e;
-    --ink: #1b2431;
-    --muted: #6b7788;
-    --line: #d7dee8;
-    --bg: #eef2f7;
-    --card: #ffffff;
-    --error-bg: #fdecec;
-    --error-line: #f0b4b4;
-    --error-ink: #9b1c1c;
-    --ok-bg: #eaf7f1;
-    --ok-line: #b5e3cd;
-    --ok-ink: #10643f;
-    --warn-bg: #fff7e6;
-    --warn-line: #f2d79b;
-    --warn-ink: #7a5300;
+    --gold: #AD8D42;
+    --gold-dark: #8C7133;
+    --gold-light: #D6BF88;
+    --olive: #4C5717;
+    --cream: #F7F4EC;
+    --cream-line: #E6DCC4;
+    --ink: #000000;
+    --body: #333333;
+    --muted: #6B6B6B;
+    --amber: #FCB322;
+    --error: #9B1C1C;
+    --error-bg: #FDECEC;
+    --error-line: #E8B4B4;
   }
   * { box-sizing: border-box; }
   html, body { margin: 0; padding: 0; overflow-x: hidden; }
   body {
-    background: var(--bg);
-    color: var(--ink);
-    font-family: "Segoe UI", Tahoma, "Noto Kufi Arabic", "Cairo", Arial, sans-serif;
+    background: #FFFFFF;
+    color: var(--body);
+    font-family: "JF Flat", "Segoe UI", Tahoma, Arial, sans-serif;
     font-size: 16px;
-    line-height: 1.6;
+    line-height: 1.7;
     -webkit-text-size-adjust: 100%;
   }
-  .wrap { max-width: 560px; margin: 0 auto; padding: 28px 18px 48px; }
-  header { text-align: center; margin-bottom: 22px; }
-  header .mark {
-    width: 54px; height: 54px; margin: 0 auto 12px; border-radius: 14px;
-    background: linear-gradient(160deg, var(--navy), var(--teal));
-    display: flex; align-items: center; justify-content: center;
-    color: #fff; font-size: 24px; font-weight: 700;
+
+  /* الشريط الذهبي العلوي — نفس بنية صفحة الدخول في «وزارتي» */
+  .band {
+    position: fixed;
+    top: 0; right: 0; left: 0;
+    height: 29vh;
+    min-height: 180px;
+    background: var(--gold);
+    border-bottom: 4px solid var(--gold-dark);
+    z-index: 0;
   }
-  h1 { font-size: 24px; margin: 0 0 6px; letter-spacing: 0; }
-  header p { margin: 0; color: var(--muted); font-size: 15px; }
+
+  .page {
+    position: relative;
+    z-index: 1;
+    max-width: 560px;
+    margin: 0 auto;
+    padding: 7vh 16px 34px;
+  }
+
   .card {
-    background: var(--card);
-    border: 1px solid var(--line);
+    background: #fff;
     border-radius: 16px;
-    padding: 22px 20px 24px;
-    box-shadow: 0 6px 18px rgba(20, 53, 95, .06);
+    border-top: 5px solid var(--ink);
+    border-bottom: 5px solid var(--gold);
+    box-shadow: 3px 3px 4px rgba(34, 34, 34, .2), 0 18px 40px rgba(0, 0, 0, .12);
+    padding: 26px 26px 26px;
   }
-  .field { margin-bottom: 18px; }
-  label { display: block; font-weight: 600; font-size: 15px; margin-bottom: 7px; }
-  label .req { color: #b3261e; }
+
+  /* هوية الجهة */
+  .brand { text-align: center; padding-bottom: 12px; border-bottom: 3px solid var(--gold); margin-bottom: 20px; }
+  .emblem { width: 112px; height: 112px; display: block; margin: 0 auto 6px; }
+  .org { font-size: 13.5px; font-weight: 700; color: var(--olive); letter-spacing: .2px; }
+  h1 {
+    font-family: "AGA", "JF Flat", serif;
+    font-size: 38px;
+    line-height: 1.25;
+    font-weight: bold;
+    color: var(--ink);
+    margin: 6px 0 4px;
+  }
+  .sector { font-size: 14px; font-weight: 700; color: var(--gold-dark); }
+
+  .field { margin-bottom: 16px; }
+  label { display: block; font-weight: 700; font-size: 15px; color: var(--ink); margin-bottom: 6px; }
+  label .req { color: #B3261E; }
   select, input[type=text], input[type=tel] {
     width: 100%;
     height: 50px;
     padding: 0 14px;
     font-size: 17px;
     font-family: inherit;
-    color: var(--ink);
-    background: #fbfcfe;
-    border: 1px solid var(--line);
-    border-radius: 10px;
+    color: var(--body);
+    background: #fff;
+    border: 1px solid var(--cream-line);
+    border-radius: 8px;
     outline: none;
     transition: border-color .15s, box-shadow .15s;
   }
   select:focus, input:focus {
-    border-color: var(--navy);
-    box-shadow: 0 0 0 3px rgba(20, 53, 95, .12);
-    background: #fff;
+    border-color: var(--gold);
+    box-shadow: 0 0 0 3px rgba(173, 141, 66, .18);
   }
   input#phone { direction: ltr; text-align: left; letter-spacing: 1px; font-variant-numeric: tabular-nums; }
   .hint { margin: 6px 0 0; font-size: 13px; color: var(--muted); }
+
   button {
     font-family: inherit;
     font-size: 17px;
-    font-weight: 600;
+    font-weight: 700;
     border: 0;
-    border-radius: 10px;
+    border-radius: 8px;
     cursor: pointer;
     transition: background .15s, opacity .15s;
   }
   #save {
     width: 100%;
     height: 52px;
-    margin-top: 4px;
-    background: var(--navy);
+    margin-top: 6px;
+    background: var(--gold);
     color: #fff;
   }
-  #save:hover { background: var(--navy-dark); }
-  #save[disabled] { opacity: .6; cursor: default; }
-  .msg {
-    margin-top: 16px;
-    padding: 12px 14px;
-    border-radius: 10px;
-    font-size: 15px;
-    border: 1px solid transparent;
-  }
-  .msg.error { background: var(--error-bg); border-color: var(--error-line); color: var(--error-ink); }
-  .msg.ok { background: var(--ok-bg); border-color: var(--ok-line); color: var(--ok-ink); }
+  #save:hover { background: var(--olive); }
+  #save[disabled] { opacity: .65; cursor: default; }
+
+  .msg { margin-top: 16px; padding: 12px 14px; border-radius: 8px; font-size: 15px; border: 1px solid transparent; }
+  .msg.error { background: var(--error-bg); border-color: var(--error-line); color: var(--error); }
+
   .warn {
     margin-top: 16px;
     padding: 16px;
-    border-radius: 12px;
-    background: var(--warn-bg);
-    border: 1px solid var(--warn-line);
-    color: var(--warn-ink);
+    border-radius: 10px;
+    background: #FFF8E8;
+    border: 1px solid #F0D9A2;
+    border-right: 4px solid var(--amber);
+    color: #6B4D00;
     font-size: 15px;
   }
-  .warn strong { display: block; margin-bottom: 6px; font-size: 16px; }
+  .warn strong { display: block; margin-bottom: 6px; font-size: 16px; color: #5A3F00; }
   .warn .actions { display: flex; gap: 10px; margin-top: 14px; flex-wrap: wrap; }
   .warn .actions button { flex: 1 1 150px; min-height: 46px; height: auto; padding: 10px 12px; font-size: 15px; line-height: 1.35; }
-  #confirmBtn { background: var(--teal); color: #fff; }
-  #cancelBtn { background: #fff; color: var(--warn-ink); border: 1px solid var(--warn-line); }
-  .done-title { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; }
+  #confirmBtn { background: var(--gold); color: #fff; }
+  #confirmBtn:hover { background: var(--olive); }
+  #cancelBtn { background: #fff; color: #6B4D00; border: 1px solid #F0D9A2; }
+
+  .done-title { display: flex; align-items: center; gap: 10px; margin-bottom: 2px; }
   .done-title .tick {
-    width: 34px; height: 34px; border-radius: 50%; background: var(--ok-bg);
-    border: 1px solid var(--ok-line); color: var(--ok-ink);
-    display: flex; align-items: center; justify-content: center; font-size: 18px; font-weight: 700;
+    width: 38px; height: 38px; border-radius: 50%;
+    background: var(--cream); border: 2px solid var(--gold); color: var(--olive);
+    display: flex; align-items: center; justify-content: center; font-size: 19px; font-weight: 700;
   }
-  .done-title h2 { font-size: 19px; margin: 0; }
-  .done p.lead { margin: 8px 0 16px; color: var(--muted); font-size: 14px; }
+  .done-title h2 { font-family: "AGA", "JF Flat", serif; font-size: 26px; margin: 0; color: var(--ink); }
+  .done p.lead { margin: 8px 0 14px; color: var(--muted); font-size: 14px; }
   table { width: 100%; border-collapse: collapse; font-size: 15px; }
-  th, td { text-align: right; padding: 10px 4px; border-bottom: 1px solid #eef1f5; vertical-align: top; }
-  th { width: 42%; color: var(--muted); font-weight: 600; font-size: 14px; }
-  td { direction: ltr; text-align: right; }
+  th, td { text-align: right; padding: 10px 4px; border-bottom: 1px solid var(--cream-line); vertical-align: top; }
+  th { width: 42%; color: var(--olive); font-weight: 700; font-size: 14px; }
+  td { direction: ltr; text-align: right; color: var(--body); }
   td.rtl { direction: rtl; }
-  td .none { color: #98a2b3; font-size: 13px; }
+  td .none { color: #9A9A9A; font-size: 13px; }
   .mono { font-family: "Consolas", "Courier New", monospace; font-size: 14px; }
   #againBtn {
-    width: 100%; height: 48px; margin-top: 20px;
-    background: #fff; color: var(--navy); border: 1px solid var(--navy);
+    width: 100%; height: 50px; margin-top: 18px;
+    background: #fff; color: var(--gold-dark); border: 1.5px solid var(--gold);
   }
-  footer { margin-top: 18px; text-align: center; color: var(--muted); font-size: 12.5px; }
-  @media (max-width: 420px) {
-    .wrap { padding: 18px 12px 36px; }
-    h1 { font-size: 21px; }
-    .card { padding: 18px 14px 20px; }
+  #againBtn:hover { background: var(--cream); }
+
+  .foot {
+    margin-top: 18px;
+    text-align: center;
+    color: var(--muted);
+    font-size: 12.5px;
+  }
+  .foot .rule { width: 64px; height: 3px; background: var(--gold); margin: 0 auto 10px; border-radius: 2px; }
+  .foot .who { color: var(--olive); font-weight: 700; }
+
+  /* ============ شاشة البداية ============ */
+  .splash {
+    position: fixed;
+    inset: 0;
+    z-index: 50;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    background: var(--gold);
+    animation: splashHide .45s ease 1.45s forwards;
+  }
+  .splash-card {
+    background: #fff;
+    border-radius: 16px;
+    border-top: 5px solid var(--ink);
+    border-bottom: 5px solid var(--gold);
+    box-shadow: 3px 3px 4px rgba(34, 34, 34, .25);
+    padding: 30px 34px 22px;
+    text-align: center;
+    max-width: 460px;
+    width: 100%;
+  }
+  .splash-emblem { width: 148px; height: 148px; display: block; margin: 0 auto 10px; }
+  .splash-org { font-size: 14px; font-weight: 700; color: var(--olive); }
+  .splash-sector { font-size: 13px; font-weight: 700; color: var(--gold-dark); margin-top: 2px; }
+  .splash-title {
+    font-family: "AGA", "JF Flat", serif;
+    font-size: 30px;
+    color: var(--ink);
+    margin: 10px 0 0;
+    padding-top: 10px;
+    border-top: 3px solid var(--gold);
+  }
+  .splash-bar { height: 4px; background: var(--cream); border-radius: 2px; overflow: hidden; margin: 18px 0 8px; }
+  .splash-bar span { display: block; height: 100%; width: 40%; background: var(--gold); animation: splashBar 1.5s ease-in-out forwards; }
+  .splash-hint { font-size: 12px; color: var(--muted); }
+  .splash--out { animation: none; opacity: 0; visibility: hidden; transition: opacity .3s ease, visibility 0s linear .3s; }
+  @keyframes splashHide { to { opacity: 0; visibility: hidden; } }
+  @keyframes splashBar { from { width: 6%; } to { width: 100%; } }
+  @media (prefers-reduced-motion: reduce) {
+    .splash { animation: splashHide .01s linear .2s forwards; }
+    .splash-bar span { animation: none; width: 100%; }
+  }
+
+  @media (max-width: 560px) {
+    .band { height: 26vh; min-height: 150px; }
+    .page { padding-top: 5vh; padding-left: 12px; padding-right: 12px; }
+    .card { padding: 20px 16px 20px; }
+    h1 { font-size: 30px; }
+    .emblem { width: 92px; height: 92px; }
+    .splash-card { padding: 24px 18px 18px; }
+    .splash-emblem { width: 116px; height: 116px; }
+    .splash-title { font-size: 24px; }
   }
 </style>
 </head>
 <body>
-<div class="wrap">
-  <header>
-    <div class="mark">م</div>
-    <h1>تسجيل بيانات الموظفين</h1>
-    <p>اختر المحكمة، اكتب اسمك ورقم الواتساب، واضغط حفظ.</p>
-  </header>
 
-  <div class="card" id="formCard">
+<!-- شاشة البداية: تختفي وحدها بعد لحظة، أو بضغطة -->
+<div class="splash" id="splash" role="presentation" aria-hidden="true">
+  <div class="splash-card">
+    <img class="splash-emblem" src="/assets/emblem.png" alt="شعار وزارة العدل">
+    <div class="splash-org">جمهورية مصر العربية — وزارة العدل</div>
+    <div class="splash-sector">قطاع التفتيش القضائي</div>
+    <div class="splash-title">تسجيل بيانات الموظفين</div>
+    <div class="splash-bar"><span></span></div>
+    <div class="splash-hint">اضغط في أي مكان للمتابعة</div>
+  </div>
+</div>
+<noscript><style>.splash { display: none; }</style></noscript>
+
+<div class="band"></div>
+
+<main class="page">
+  <section class="card" id="formCard">
+    <div class="brand">
+      <img class="emblem" src="/assets/emblem.png" alt="شعار وزارة العدل">
+      <div class="org">جمهورية مصر العربية — وزارة العدل</div>
+      <h1>تسجيل بيانات الموظفين</h1>
+      <div class="sector">قطاع التفتيش القضائي</div>
+    </div>
+
     <form id="form" novalidate>
       <div class="field">
         <label for="court">المحكمة <span class="req">*</span></label>
@@ -185,9 +300,9 @@
         <button id="cancelBtn" type="button">إلغاء</button>
       </div>
     </div>
-  </div>
+  </section>
 
-  <div class="card" id="doneCard" hidden>
+  <section class="card" id="doneCard" hidden>
     <div class="done">
       <div class="done-title">
         <div class="tick">✓</div>
@@ -199,13 +314,31 @@
       </table>
       <button id="againBtn" type="button">تسجيل موظف آخر على نفس الجهاز</button>
     </div>
-  </div>
+  </section>
 
-  <footer>الراوتر والماك بيتسجلوا تلقائيًا من السيرفر، واللي مش بيتقرأ بيتسجل فاضي.</footer>
-</div>
+  <footer class="foot">
+    <div class="rule"></div>
+    <div class="who">جمهورية مصر العربية — وزارة العدل — قطاع التفتيش القضائي</div>
+    <div>جميع الحقوق محفوظة © - وزارة العــدل - 2026</div>
+  </footer>
+</main>
 
 <script>
 (function () {
+  /* ---------- شاشة البداية ---------- */
+  var splash = document.getElementById('splash');
+  function hideSplash() {
+    if (!splash) return;
+    splash.classList.add('splash--out');
+  }
+  try {
+    splash.addEventListener('click', hideSplash);
+    document.addEventListener('keydown', hideSplash);
+    splash.addEventListener('touchstart', hideSplash, { passive: true });
+    setTimeout(hideSplash, 1500);
+  } catch (e) { hideSplash(); }
+
+  /* ---------- الصفحة ---------- */
   var form = document.getElementById('form');
   var formCard = document.getElementById('formCard');
   var doneCard = document.getElementById('doneCard');
@@ -220,6 +353,7 @@
   var confirmBtn = document.getElementById('confirmBtn');
   var cancelBtn = document.getElementById('cancelBtn');
   var againBtn = document.getElementById('againBtn');
+  var phoneHint = document.getElementById('phoneHint');
 
   var labels = {
     court: 'المحكمة',
@@ -294,10 +428,9 @@
   phoneIn.addEventListener('input', function () {
     var clean = toAsciiDigits(this.value).replace(/[^0-9]/g, '').slice(0, 11);
     if (this.value !== clean) this.value = clean;
-    var hint = document.getElementById('phoneHint');
-    if (clean.length === 0) hint.textContent = '11 رقم بالظبط، من غير مسافات.';
-    else if (clean.length < 11) hint.textContent = 'ناقص ' + (11 - clean.length) + ' رقم.';
-    else hint.textContent = 'الرقم مظبوط: 11 رقم.';
+    if (clean.length === 0) phoneHint.textContent = '11 رقم بالظبط، من غير مسافات.';
+    else if (clean.length < 11) phoneHint.textContent = 'ناقص ' + (11 - clean.length) + ' رقم.';
+    else phoneHint.textContent = 'الرقم مظبوط: 11 رقم.';
   });
 
   function submit(confirmDevice) {
@@ -382,7 +515,7 @@
   function resetForNext() {
     nameIn.value = '';
     phoneIn.value = '';
-    document.getElementById('phoneHint').textContent = '11 رقم بالظبط، من غير مسافات.';
+    phoneHint.textContent = '11 رقم بالظبط، من غير مسافات.';
     warn.hidden = true;
     clearMsg();
     doneCard.hidden = true;

@@ -15,9 +15,11 @@ import java.sql.SQLException;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Single-page court registration.
@@ -33,12 +35,22 @@ import java.util.Map;
  */
 public final class App {
 
-    static final String VERSION = "1.0.1";
+    static final String VERSION = "1.0.2";
 
     private static Db db;
     private static NetInfo net;
     private static boolean trustProxy;
     private static String indexHtml;
+
+    private static final Map<String, String> ASSET_TYPES = new HashMap<>();
+    private static final Map<String, byte[]> ASSETS = new ConcurrentHashMap<>();
+
+    static {
+        ASSET_TYPES.put("emblem.png", "image/png");
+        ASSET_TYPES.put("scales.png", "image/png");
+        ASSET_TYPES.put("jf-flat.woff", "font/woff");
+        ASSET_TYPES.put("aga-granada.ttf", "font/ttf");
+    }
 
     public static void main(String[] args) throws Exception {
         if (System.getProperty("org.slf4j.simpleLogger.defaultLogLevel") == null) {
@@ -62,11 +74,14 @@ public final class App {
         Javalin app = Javalin.create(config -> {
             config.showJavalinBanner = false;
             config.http.defaultContentType = "application/json; charset=utf-8";
+            // Identity assets (emblem, scales icon, JF Flat and AGA fonts) ship inside the jar
+            // and are served by the /assets route below.
         });
 
         app.get("/", ctx -> html(ctx, indexHtml()));
         app.get("/index.html", ctx -> html(ctx, indexHtml()));
         app.get("/health", ctx -> ctx.result("ok"));
+        app.get("/assets/{file}", App::asset);
         app.get("/api/courts", ctx -> ctx.json(Collections.singletonMap("courts", db.courts())));
         app.post("/api/register", App::register);
         app.get("/api/records.csv", App::recordsCsv);
@@ -207,6 +222,30 @@ public final class App {
             return '"' + s.replace("\"", "\"\"") + '"';
         }
         return s;
+    }
+
+    /** The four identity files, with an exact content type and a long cache. */
+    private static void asset(Context ctx) {
+        String name = ctx.pathParam("file");
+        String type = ASSET_TYPES.get(name);
+        if (type == null) {
+            ctx.status(404).result("not found");
+            return;
+        }
+        byte[] bytes = ASSETS.computeIfAbsent(name, key -> {
+            try (InputStream in = App.class.getResourceAsStream("/public/assets/" + key)) {
+                return in == null ? new byte[0] : in.readAllBytes();
+            } catch (Exception e) {
+                return new byte[0];
+            }
+        });
+        if (bytes.length == 0) {
+            ctx.status(404).result("not found");
+            return;
+        }
+        ctx.contentType(type);
+        ctx.header("Cache-Control", "public, max-age=604800, immutable");
+        ctx.result(bytes);
     }
 
     private static void html(Context ctx, String body) {

@@ -177,11 +177,37 @@ java -jar court-registration.jar --trust-proxy        # لو ورا reverse prox
 | `GET /api/courts` | قائمة المحاكم |
 | `POST /api/register` | حفظ تسجيل — JSON: `{courtId, name, phone, confirmDevice}` |
 | `GET /api/records.csv` | كل التسجيلات CSV |
+| `GET /assets/{file}` | الشعار والأيقونة والخطوط (من جوّه الجرة) |
 | `GET /health` | فحص إن السيرفر شغال |
 
 ---
 
-## 9) البناء من السورس
+## 9) الهوية البصرية — من مشروع «وزارتي»
+
+الصفحة بتلبس هوية **وزارة العدل / قطاع التفتيش القضائي** من مشروع **«وزارتي»**:
+https://github.com/mohamedyoussefali/wezarty
+
+**اللي اتاخد منين بالظبط:**
+
+| الأصل | المصدر في «وزارتي» | الاستخدام هنا |
+|---|---|---|
+| شعار وزارة العدل | `static/images/ministry.png` | الشعار في رأس الصفحة وفي شاشة البداية (`/assets/emblem.png`، 320px) |
+| أيقونة الميزان | `static/images/justice-balance-icon.png` | أيقونة التاب (`/assets/scales.png`) |
+| خط المتن | `static/fonts/JF-Flat-regular.woff` | كل النصوص (`font-family: "JF Flat"`) |
+| خط العنوان | `static/fonts/AGA Granada V2.ttf` | عنوان الصفحة وعنوان شاشة البداية (`font-family: "AGA"`) |
+| الألوان | `static/css/ar.css` + `static/css/style.css` | ذهبي `#AD8D42`، زيتوني `#4C5717`، كريمي `#F7F4EC`، حدود `#E6DCC4`، ذهبي فاتح `#D6BF88` |
+| شكل الكارت | `.login-box` في `style.css` (حد علوي أسود 5px، حد سفلي ذهبي 5px، ظل، زوايا 16px) | كارت النموذج وكارت التأكيد |
+| شريط الخلفية | `.material-half-bg .cover` (شريط ذهبي أعلى الصفحة) | الشريط الذهبي أعلى الصفحة |
+| بطاقة البداية | `style-intro.css` (`.intro-brand`, `.intro-title`) | شاشة البداية |
+| حقوق النشر | `templates/common/footer.html` | سطر الحقوق أسفل الصفحة |
+
+**شاشة البداية:** بطاقة بيضاء على خلفية ذهبية فيها الشعار واسم الوزارة والقطاع واسم الصفحة، بتختفي لوحدها بعد حوالي **1.5 ثانية**، أو فورًا بضغطة/أي زرار، وبتختفي كمان لو المتصفح على `prefers-reduced-motion`، وبدون جافاسكريبت (الأنيميشن في CSS + `noscript`). الصفحة بتتحمّل تحتها في نفس الوقت، فمفيش أي تأخير في الاستخدام.
+
+**ملاحظة عن الخط:** خط **AGA Granada** خط تجاري جاي من نفس مشروع «وزارتي». لو مش مرخّص لتوزيعه خارج المشروع ده، استبدله: في `index.html` غيّر `font-family` بتاع `h1` و `.splash-title` و `.done-title h2` إلى `"JF Flat"`.
+
+الأصول دي جوّه الجرة ومتقدَّمة من `/assets/…` بـ `Cache-Control: max-age=604800`.
+
+## 10) البناء من السورس
 
 ```bash
 mvn package

@@ -112,13 +112,17 @@ public final class Db implements AutoCloseable {
             try (Statement st = conn.createStatement()) {
                 st.executeUpdate("DELETE FROM courts");
             }
+            // Explicit ids keep the list stable across restarts, so a page left open on a court PC
+            // keeps pointing at the same court after courts.csv is edited and the app restarts.
             try (PreparedStatement ps = conn.prepareStatement(
-                    "INSERT OR IGNORE INTO courts (name, name_key, sort_order) VALUES (?, ?, ?)")) {
+                    "INSERT OR IGNORE INTO courts (id, name, name_key, sort_order) VALUES (?, ?, ?, ?)")) {
                 int order = 0;
                 for (String name : names) {
-                    ps.setString(1, name);
-                    ps.setString(2, Validation.nameKey(name));
-                    ps.setInt(3, order++);
+                    ps.setInt(1, order + 1);
+                    ps.setString(2, name);
+                    ps.setString(3, Validation.nameKey(name));
+                    ps.setInt(4, order);
+                    order++;
                     ps.addBatch();
                 }
                 ps.executeBatch();
