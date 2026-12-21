@@ -35,7 +35,7 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public final class App {
 
-    static final String VERSION = "1.0.2";
+    static final String VERSION = "1.0.3";
 
     private static Db db;
     private static NetInfo net;
@@ -48,8 +48,12 @@ public final class App {
     static {
         ASSET_TYPES.put("emblem.png", "image/png");
         ASSET_TYPES.put("scales.png", "image/png");
+        ASSET_TYPES.put("footer-logo.png", "image/png");
+        ASSET_TYPES.put("watermark.png", "image/png");
+        ASSET_TYPES.put("favicon.ico", "image/x-icon");
         ASSET_TYPES.put("jf-flat.woff", "font/woff");
-        ASSET_TYPES.put("aga-granada.ttf", "font/ttf");
+        ASSET_TYPES.put("notie.css", "text/css");
+        ASSET_TYPES.put("notie.js", "application/javascript");
     }
 
     public static void main(String[] args) throws Exception {

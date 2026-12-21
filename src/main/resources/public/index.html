@@ -7,20 +7,15 @@
 <meta name="theme-color" content="#AD8D42">
 <title>تسجيل بيانات الموظفين — وزارة العدل</title>
 <link rel="icon" type="image/png" href="/assets/scales.png">
+<link rel="shortcut icon" href="/assets/favicon.ico">
 <link rel="preload" as="image" href="/assets/emblem.png">
 <link rel="preload" as="font" type="font/woff" href="/assets/jf-flat.woff" crossorigin>
+<link rel="stylesheet" href="/assets/notie.css">
 <style>
   @font-face {
     font-family: "JF Flat";
     src: url("/assets/jf-flat.woff") format("woff");
     font-weight: normal;
-    font-style: normal;
-    font-display: swap;
-  }
-  @font-face {
-    font-family: "AGA";
-    src: url("/assets/aga-granada.ttf") format("truetype");
-    font-weight: bold;
     font-style: normal;
     font-display: swap;
   }
@@ -36,9 +31,7 @@
     --body: #333333;
     --muted: #6B6B6B;
     --amber: #FCB322;
-    --error: #9B1C1C;
-    --error-bg: #FDECEC;
-    --error-line: #E8B4B4;
+    --brick: #8B2500;
   }
   * { box-sizing: border-box; }
   html, body { margin: 0; padding: 0; overflow-x: hidden; }
@@ -59,19 +52,19 @@
     min-height: 180px;
     background: var(--gold);
     border-bottom: 4px solid var(--gold-dark);
-    z-index: 0;
+    z-index: 1;
   }
 
   .page {
     position: relative;
-    z-index: 1;
+    z-index: 2;
     max-width: 560px;
     margin: 0 auto;
     padding: 7vh 16px 34px;
   }
 
   .card {
-    background: #fff;
+    background-color: #fff;
     border-radius: 16px;
     border-top: 5px solid var(--ink);
     border-bottom: 5px solid var(--gold);
@@ -79,17 +72,17 @@
     padding: 26px 26px 26px;
   }
 
-  /* هوية الجهة */
   .brand { text-align: center; padding-bottom: 12px; border-bottom: 3px solid var(--gold); margin-bottom: 20px; }
   .emblem { width: 112px; height: 112px; display: block; margin: 0 auto 6px; }
   .org { font-size: 13.5px; font-weight: 700; color: var(--olive); letter-spacing: .2px; }
   h1 {
-    font-family: "AGA", "JF Flat", serif;
-    font-size: 38px;
-    line-height: 1.25;
-    font-weight: bold;
+    font-family: "JF Flat", "Segoe UI", Tahoma, Arial, sans-serif;
+    font-size: 31px;
+    line-height: 1.35;
+    font-weight: 700;
     color: var(--ink);
-    margin: 6px 0 4px;
+    margin: 8px 0 4px;
+    letter-spacing: 0;
   }
   .sector { font-size: 14px; font-weight: 700; color: var(--gold-dark); }
 
@@ -125,43 +118,13 @@
     cursor: pointer;
     transition: background .15s, opacity .15s;
   }
-  #save {
-    width: 100%;
-    height: 52px;
-    margin-top: 6px;
-    background: var(--gold);
-    color: #fff;
-  }
+  #save { width: 100%; height: 52px; margin-top: 6px; background: var(--gold); color: #fff; }
   #save:hover { background: var(--olive); }
   #save[disabled] { opacity: .65; cursor: default; }
 
-  .msg { margin-top: 16px; padding: 12px 14px; border-radius: 8px; font-size: 15px; border: 1px solid transparent; }
-  .msg.error { background: var(--error-bg); border-color: var(--error-line); color: var(--error); }
-
-  .warn {
-    margin-top: 16px;
-    padding: 16px;
-    border-radius: 10px;
-    background: #FFF8E8;
-    border: 1px solid #F0D9A2;
-    border-right: 4px solid var(--amber);
-    color: #6B4D00;
-    font-size: 15px;
-  }
-  .warn strong { display: block; margin-bottom: 6px; font-size: 16px; color: #5A3F00; }
-  .warn .actions { display: flex; gap: 10px; margin-top: 14px; flex-wrap: wrap; }
-  .warn .actions button { flex: 1 1 150px; min-height: 46px; height: auto; padding: 10px 12px; font-size: 15px; line-height: 1.35; }
-  #confirmBtn { background: var(--gold); color: #fff; }
-  #confirmBtn:hover { background: var(--olive); }
-  #cancelBtn { background: #fff; color: #6B4D00; border: 1px solid #F0D9A2; }
-
   .done-title { display: flex; align-items: center; gap: 10px; margin-bottom: 2px; }
-  .done-title .tick {
-    width: 38px; height: 38px; border-radius: 50%;
-    background: var(--cream); border: 2px solid var(--gold); color: var(--olive);
-    display: flex; align-items: center; justify-content: center; font-size: 19px; font-weight: 700;
-  }
-  .done-title h2 { font-family: "AGA", "JF Flat", serif; font-size: 26px; margin: 0; color: var(--ink); }
+  .done-icon { width: 40px; height: 40px; display: block; }
+  .done-title h2 { font-family: "JF Flat", "Segoe UI", Tahoma, sans-serif; font-size: 23px; font-weight: 700; margin: 0; color: var(--ink); }
   .done p.lead { margin: 8px 0 14px; color: var(--muted); font-size: 14px; }
   table { width: 100%; border-collapse: collapse; font-size: 15px; }
   th, td { text-align: right; padding: 10px 4px; border-bottom: 1px solid var(--cream-line); vertical-align: top; }
@@ -176,12 +139,8 @@
   }
   #againBtn:hover { background: var(--cream); }
 
-  .foot {
-    margin-top: 18px;
-    text-align: center;
-    color: var(--muted);
-    font-size: 12.5px;
-  }
+  .foot { margin-top: 18px; text-align: center; color: var(--muted); font-size: 12.5px; }
+  .foot-logo { width: 104px; height: auto; display: block; margin: 0 auto 8px; }
   .foot .rule { width: 64px; height: 3px; background: var(--gold); margin: 0 auto 10px; border-radius: 2px; }
   .foot .who { color: var(--olive); font-weight: 700; }
 
@@ -195,10 +154,15 @@
     justify-content: center;
     padding: 20px;
     background: var(--gold);
-    animation: splashHide .45s ease 1.45s forwards;
+    animation: splashHide .4s ease 1.75s forwards;
   }
   .splash-card {
-    background: #fff;
+    background-color: #fff;
+    /* العلامة المائية الباهتة في شاشة البداية فقط */
+    background-image: linear-gradient(rgba(255, 255, 255, .968), rgba(255, 255, 255, .968)), url("/assets/watermark.png");
+    background-repeat: no-repeat;
+    background-position: center;
+    background-size: cover, 78% auto;
     border-radius: 16px;
     border-top: 5px solid var(--ink);
     border-bottom: 5px solid var(--gold);
@@ -208,23 +172,23 @@
     max-width: 460px;
     width: 100%;
   }
-  .splash-emblem { width: 148px; height: 148px; display: block; margin: 0 auto 10px; }
+  .splash-emblem { width: 196px; height: 196px; display: block; margin: 0 auto 12px; }
   .splash-org { font-size: 14px; font-weight: 700; color: var(--olive); }
   .splash-sector { font-size: 13px; font-weight: 700; color: var(--gold-dark); margin-top: 2px; }
   .splash-title {
-    font-family: "AGA", "JF Flat", serif;
-    font-size: 30px;
+    font-family: "JF Flat", "Segoe UI", Tahoma, sans-serif;
+    font-size: 25px;
+    font-weight: 700;
     color: var(--ink);
     margin: 10px 0 0;
     padding-top: 10px;
     border-top: 3px solid var(--gold);
   }
-  .splash-bar { height: 4px; background: var(--cream); border-radius: 2px; overflow: hidden; margin: 18px 0 8px; }
-  .splash-bar span { display: block; height: 100%; width: 40%; background: var(--gold); animation: splashBar 1.5s ease-in-out forwards; }
-  .splash-hint { font-size: 12px; color: var(--muted); }
+  .splash-bar { height: 4px; background: var(--cream); border-radius: 2px; overflow: hidden; margin: 18px 0 2px; }
+  .splash-bar span { display: block; height: 100%; width: 0; background: var(--gold); animation: splashBar 1.7s linear forwards; }
   .splash--out { animation: none; opacity: 0; visibility: hidden; transition: opacity .3s ease, visibility 0s linear .3s; }
   @keyframes splashHide { to { opacity: 0; visibility: hidden; } }
-  @keyframes splashBar { from { width: 6%; } to { width: 100%; } }
+  @keyframes splashBar { from { width: 0; } to { width: 100%; } }
   @media (prefers-reduced-motion: reduce) {
     .splash { animation: splashHide .01s linear .2s forwards; }
     .splash-bar span { animation: none; width: 100%; }
@@ -237,14 +201,13 @@
     h1 { font-size: 30px; }
     .emblem { width: 92px; height: 92px; }
     .splash-card { padding: 24px 18px 18px; }
-    .splash-emblem { width: 116px; height: 116px; }
+    .splash-emblem { width: 156px; height: 156px; }
     .splash-title { font-size: 24px; }
   }
 </style>
 </head>
 <body>
 
-<!-- شاشة البداية: تختفي وحدها بعد لحظة، أو بضغطة -->
 <div class="splash" id="splash" role="presentation" aria-hidden="true">
   <div class="splash-card">
     <img class="splash-emblem" src="/assets/emblem.png" alt="شعار وزارة العدل">
@@ -252,7 +215,6 @@
     <div class="splash-sector">قطاع التفتيش القضائي</div>
     <div class="splash-title">تسجيل بيانات الموظفين</div>
     <div class="splash-bar"><span></span></div>
-    <div class="splash-hint">اضغط في أي مكان للمتابعة</div>
   </div>
 </div>
 <noscript><style>.splash { display: none; }</style></noscript>
@@ -289,23 +251,12 @@
 
       <button id="save" type="submit">حفظ</button>
     </form>
-
-    <div class="msg" id="msg" hidden></div>
-
-    <div class="warn" id="warn" hidden>
-      <strong>الجهاز ده مسجّل قبل كده</strong>
-      <div id="warnText"></div>
-      <div class="actions">
-        <button id="confirmBtn" type="button">تأكيد التسجيل</button>
-        <button id="cancelBtn" type="button">إلغاء</button>
-      </div>
-    </div>
   </section>
 
   <section class="card" id="doneCard" hidden>
     <div class="done">
       <div class="done-title">
-        <div class="tick">✓</div>
+        <img class="done-icon" src="/assets/scales.png" alt="">
         <h2>تم الحفظ</h2>
       </div>
       <p class="lead">البيانات دي اتسجلت في قاعدة البيانات:</p>
@@ -317,12 +268,14 @@
   </section>
 
   <footer class="foot">
+    <img class="foot-logo" src="/assets/footer-logo.png" alt="شعار وزارة العدل">
     <div class="rule"></div>
     <div class="who">جمهورية مصر العربية — وزارة العدل — قطاع التفتيش القضائي</div>
     <div>جميع الحقوق محفوظة © - وزارة العــدل - 2026</div>
   </footer>
 </main>
 
+<script src="/assets/notie.js"></script>
 <script>
 (function () {
   /* ---------- شاشة البداية ---------- */
@@ -331,12 +284,41 @@
     if (!splash) return;
     splash.classList.add('splash--out');
   }
-  try {
-    splash.addEventListener('click', hideSplash);
-    document.addEventListener('keydown', hideSplash);
-    splash.addEventListener('touchstart', hideSplash, { passive: true });
-    setTimeout(hideSplash, 1500);
-  } catch (e) { hideSplash(); }
+  /* الشريط بيكمل لآخره والصفحة بتظهر لوحدها (الأنيميشن في CSS).
+     ده احتياطي بس لو المتصفح مابيدعمش الأنيميشن. */
+  try { setTimeout(hideSplash, 2200); } catch (e) { hideSplash(); }
+
+  /* ---------- الرسائل: نفس notie ونفس التنسيق المستخدم في «وزارتي» ---------- */
+  var SUCCESS = 1, WARNING = 2, ERROR = 3;
+
+  function notify(type, text) {
+    if (window.notie) {
+      notie.alert({ type: type, text: text, time: 4 });
+      return;
+    }
+    /* لو ملف notie مش متحمّل لأي سبب: ما نمنعش التسجيل */
+    var fallback = document.createElement('div');
+    fallback.setAttribute('role', 'alert');
+    fallback.textContent = text;
+    fallback.style.cssText = 'position:fixed;top:16px;left:16px;z-index:99999;padding:12px 18px;'
+      + 'border-radius:6px;color:#fff;font-weight:700;box-shadow:0 4px 16px rgba(0,0,0,.22);'
+      + 'background:' + (type === SUCCESS ? '#4C5717' : (type === WARNING ? '#AD8D42' : '#8B2500'));
+    document.body.appendChild(fallback);
+    setTimeout(function () { if (fallback.parentNode) fallback.parentNode.removeChild(fallback); }, 4000);
+  }
+
+  function confirmDialog(text, submitText, onYes) {
+    if (window.notie && notie.confirm) {
+      notie.confirm({
+        text: text,
+        submitText: submitText,
+        cancelText: 'إلغاء',
+        submitCallback: onYes
+      });
+      return;
+    }
+    if (window.confirm(text)) onYes();
+  }
 
   /* ---------- الصفحة ---------- */
   var form = document.getElementById('form');
@@ -347,11 +329,6 @@
   var nameIn = document.getElementById('name');
   var phoneIn = document.getElementById('phone');
   var saveBtn = document.getElementById('save');
-  var msg = document.getElementById('msg');
-  var warn = document.getElementById('warn');
-  var warnText = document.getElementById('warnText');
-  var confirmBtn = document.getElementById('confirmBtn');
-  var cancelBtn = document.getElementById('cancelBtn');
   var againBtn = document.getElementById('againBtn');
   var phoneHint = document.getElementById('phoneHint');
 
@@ -377,17 +354,6 @@
     return out;
   }
 
-  function showMsg(text, kind) {
-    msg.textContent = text;
-    msg.className = 'msg ' + kind;
-    msg.hidden = false;
-  }
-
-  function clearMsg() {
-    msg.hidden = true;
-    msg.textContent = '';
-  }
-
   function scrollToElement(el) {
     var offset = window.pageYOffset || document.documentElement.scrollTop || 0;
     var top = el.getBoundingClientRect().top + offset - 16;
@@ -396,7 +362,6 @@
 
   function setBusy(busy) {
     saveBtn.disabled = busy;
-    confirmBtn.disabled = busy;
     saveBtn.textContent = busy ? 'جاري الحفظ…' : 'حفظ';
   }
 
@@ -406,7 +371,7 @@
     request.onreadystatechange = function () {
       if (request.readyState !== 4) return;
       if (request.status !== 200) {
-        showMsg('تعذر تحميل قائمة المحاكم. حدّث الصفحة، ولو المشكلة استمرت كلّم المسؤول.', 'error');
+        notify(ERROR, 'تعذر تحميل قائمة المحاكم. حدّث الصفحة، ولو المشكلة استمرت كلّم المسؤول.');
         return;
       }
       var data;
@@ -419,7 +384,7 @@
         courtSel.appendChild(option);
       }
       if (courts.length === 0) {
-        showMsg('قائمة المحاكم فاضية. افتح ملف courts.csv اللي جانب البرنامج، اكتب أسماء المحاكم، وأعد تشغيل البرنامج.', 'error');
+        notify(WARNING, 'قائمة المحاكم فاضية. افتح ملف courts.csv اللي جانب البرنامج، اكتب أسماء المحاكم، وأعد تشغيل البرنامج.');
       }
     };
     request.send();
@@ -438,11 +403,14 @@
     var name = nameIn.value.replace(/\s+/g, ' ').replace(/^ | $/g, '');
     var phone = phoneIn.value;
 
-    if (!courtId) { showMsg('اختر المحكمة الأول.', 'error'); courtSel.focus(); return; }
-    if (name.length < 2) { showMsg('اكتب اسم الموظف.', 'error'); nameIn.focus(); return; }
-    if (phone.length !== 11) { showMsg('رقم الواتساب لازم يكون 11 رقم بالظبط.', 'error'); phoneIn.focus(); return; }
+    if (!courtId) { notify(WARNING, 'اختر المحكمة الأول.'); courtSel.focus(); return; }
+    if (name.length < 2) { notify(WARNING, 'اكتب اسم الموظف.'); nameIn.focus(); return; }
+    if (phone.length !== 11) {
+      notify(ERROR, 'رقم الواتساب لازم يكون 11 رقم بالظبط، أرقام إنجليزي من غير مسافات.');
+      phoneIn.focus();
+      return;
+    }
 
-    clearMsg();
     setBusy(true);
 
     var request = new XMLHttpRequest();
@@ -455,25 +423,27 @@
       try { body = JSON.parse(request.responseText); } catch (e) { body = null; }
 
       if (request.status === 0) {
-        showMsg('تعذر الاتصال بالبرنامج. اتأكد إنه شغال وحاول تاني.', 'error');
+        notify(ERROR, 'تعذر الاتصال بالبرنامج. اتأكد إنه شغال وحاول تاني.');
         return;
       }
       if (!body) {
-        showMsg('حصل خطأ غير متوقع. حاول تاني.', 'error');
+        notify(ERROR, 'حصل خطأ غير متوقع. حاول تاني.');
         return;
       }
       if (body.ok) {
-        warn.hidden = true;
+        notify(SUCCESS, 'تم حفظ بيانات الموظف بنجاح');
         showDone(body.record);
         return;
       }
       if (body.code === 'device_registered') {
-        warnText.textContent = body.message || 'الجهاز ده مسجّل قبل كده باسم موظف تاني.';
-        warn.hidden = false;
-        scrollToElement(warn);
+        confirmDialog(
+          body.message || 'الجهاز ده مسجّل قبل كده باسم موظف تاني. تحب تسجّل موظف تاني على نفس الجهاز؟',
+          'تأكيد التسجيل',
+          function () { submit(true); }
+        );
         return;
       }
-      showMsg(body.message || 'تعذر الحفظ. راجع البيانات وحاول تاني.', 'error');
+      notify(ERROR, body.message || 'تعذر الحفظ. راجع البيانات وحاول تاني.');
     };
     request.send(JSON.stringify({
       courtId: Number(courtId),
@@ -516,8 +486,6 @@
     nameIn.value = '';
     phoneIn.value = '';
     phoneHint.textContent = '11 رقم بالظبط، من غير مسافات.';
-    warn.hidden = true;
-    clearMsg();
     doneCard.hidden = true;
     formCard.hidden = false;
     nameIn.focus();
@@ -528,8 +496,6 @@
     event.preventDefault();
     submit(false);
   });
-  confirmBtn.addEventListener('click', function () { submit(true); });
-  cancelBtn.addEventListener('click', function () { warn.hidden = true; nameIn.focus(); });
   againBtn.addEventListener('click', resetForNext);
 
   loadCourts();
