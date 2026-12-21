@@ -1,0 +1,406 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<link rel="icon" href="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='14' fill='%2314355f'/><text x='32' y='45' font-size='34' text-anchor='middle' fill='%23ffffff' font-family='Tahoma'>م</text></svg>">
+<title>تسجيل بيانات الموظفين</title>
+<style>
+  :root {
+    --navy: #14355f;
+    --navy-dark: #0e2643;
+    --teal: #0f766e;
+    --ink: #1b2431;
+    --muted: #6b7788;
+    --line: #d7dee8;
+    --bg: #eef2f7;
+    --card: #ffffff;
+    --error-bg: #fdecec;
+    --error-line: #f0b4b4;
+    --error-ink: #9b1c1c;
+    --ok-bg: #eaf7f1;
+    --ok-line: #b5e3cd;
+    --ok-ink: #10643f;
+    --warn-bg: #fff7e6;
+    --warn-line: #f2d79b;
+    --warn-ink: #7a5300;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; overflow-x: hidden; }
+  body {
+    background: var(--bg);
+    color: var(--ink);
+    font-family: "Segoe UI", Tahoma, "Noto Kufi Arabic", "Cairo", Arial, sans-serif;
+    font-size: 16px;
+    line-height: 1.6;
+    -webkit-text-size-adjust: 100%;
+  }
+  .wrap { max-width: 560px; margin: 0 auto; padding: 28px 18px 48px; }
+  header { text-align: center; margin-bottom: 22px; }
+  header .mark {
+    width: 54px; height: 54px; margin: 0 auto 12px; border-radius: 14px;
+    background: linear-gradient(160deg, var(--navy), var(--teal));
+    display: flex; align-items: center; justify-content: center;
+    color: #fff; font-size: 24px; font-weight: 700;
+  }
+  h1 { font-size: 24px; margin: 0 0 6px; letter-spacing: 0; }
+  header p { margin: 0; color: var(--muted); font-size: 15px; }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    padding: 22px 20px 24px;
+    box-shadow: 0 6px 18px rgba(20, 53, 95, .06);
+  }
+  .field { margin-bottom: 18px; }
+  label { display: block; font-weight: 600; font-size: 15px; margin-bottom: 7px; }
+  label .req { color: #b3261e; }
+  select, input[type=text], input[type=tel] {
+    width: 100%;
+    height: 50px;
+    padding: 0 14px;
+    font-size: 17px;
+    font-family: inherit;
+    color: var(--ink);
+    background: #fbfcfe;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    outline: none;
+    transition: border-color .15s, box-shadow .15s;
+  }
+  select:focus, input:focus {
+    border-color: var(--navy);
+    box-shadow: 0 0 0 3px rgba(20, 53, 95, .12);
+    background: #fff;
+  }
+  input#phone { direction: ltr; text-align: left; letter-spacing: 1px; font-variant-numeric: tabular-nums; }
+  .hint { margin: 6px 0 0; font-size: 13px; color: var(--muted); }
+  button {
+    font-family: inherit;
+    font-size: 17px;
+    font-weight: 600;
+    border: 0;
+    border-radius: 10px;
+    cursor: pointer;
+    transition: background .15s, opacity .15s;
+  }
+  #save {
+    width: 100%;
+    height: 52px;
+    margin-top: 4px;
+    background: var(--navy);
+    color: #fff;
+  }
+  #save:hover { background: var(--navy-dark); }
+  #save[disabled] { opacity: .6; cursor: default; }
+  .msg {
+    margin-top: 16px;
+    padding: 12px 14px;
+    border-radius: 10px;
+    font-size: 15px;
+    border: 1px solid transparent;
+  }
+  .msg.error { background: var(--error-bg); border-color: var(--error-line); color: var(--error-ink); }
+  .msg.ok { background: var(--ok-bg); border-color: var(--ok-line); color: var(--ok-ink); }
+  .warn {
+    margin-top: 16px;
+    padding: 16px;
+    border-radius: 12px;
+    background: var(--warn-bg);
+    border: 1px solid var(--warn-line);
+    color: var(--warn-ink);
+    font-size: 15px;
+  }
+  .warn strong { display: block; margin-bottom: 6px; font-size: 16px; }
+  .warn .actions { display: flex; gap: 10px; margin-top: 14px; flex-wrap: wrap; }
+  .warn .actions button { flex: 1 1 150px; min-height: 46px; height: auto; padding: 10px 12px; font-size: 15px; line-height: 1.35; }
+  #confirmBtn { background: var(--teal); color: #fff; }
+  #cancelBtn { background: #fff; color: var(--warn-ink); border: 1px solid var(--warn-line); }
+  .done-title { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; }
+  .done-title .tick {
+    width: 34px; height: 34px; border-radius: 50%; background: var(--ok-bg);
+    border: 1px solid var(--ok-line); color: var(--ok-ink);
+    display: flex; align-items: center; justify-content: center; font-size: 18px; font-weight: 700;
+  }
+  .done-title h2 { font-size: 19px; margin: 0; }
+  .done p.lead { margin: 8px 0 16px; color: var(--muted); font-size: 14px; }
+  table { width: 100%; border-collapse: collapse; font-size: 15px; }
+  th, td { text-align: right; padding: 10px 4px; border-bottom: 1px solid #eef1f5; vertical-align: top; }
+  th { width: 42%; color: var(--muted); font-weight: 600; font-size: 14px; }
+  td { direction: ltr; text-align: right; }
+  td.rtl { direction: rtl; }
+  td .none { color: #98a2b3; font-size: 13px; }
+  .mono { font-family: "Consolas", "Courier New", monospace; font-size: 14px; }
+  #againBtn {
+    width: 100%; height: 48px; margin-top: 20px;
+    background: #fff; color: var(--navy); border: 1px solid var(--navy);
+  }
+  footer { margin-top: 18px; text-align: center; color: var(--muted); font-size: 12.5px; }
+  @media (max-width: 420px) {
+    .wrap { padding: 18px 12px 36px; }
+    h1 { font-size: 21px; }
+    .card { padding: 18px 14px 20px; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="mark">م</div>
+    <h1>تسجيل بيانات الموظفين</h1>
+    <p>اختر المحكمة، اكتب اسمك ورقم الواتساب، واضغط حفظ.</p>
+  </header>
+
+  <div class="card" id="formCard">
+    <form id="form" novalidate>
+      <div class="field">
+        <label for="court">المحكمة <span class="req">*</span></label>
+        <select id="court" required>
+          <option value="">— اختر المحكمة —</option>
+        </select>
+      </div>
+
+      <div class="field">
+        <label for="name">اسم الموظف <span class="req">*</span></label>
+        <input id="name" type="text" maxlength="80" autocomplete="name" placeholder="الاسم كما هو في العمل" required>
+      </div>
+
+      <div class="field">
+        <label for="phone">رقم الواتساب <span class="req">*</span></label>
+        <input id="phone" type="tel" inputmode="numeric" maxlength="11" autocomplete="tel" placeholder="01xxxxxxxxx" required>
+        <p class="hint" id="phoneHint">11 رقم بالظبط، من غير مسافات.</p>
+      </div>
+
+      <button id="save" type="submit">حفظ</button>
+    </form>
+
+    <div class="msg" id="msg" hidden></div>
+
+    <div class="warn" id="warn" hidden>
+      <strong>الجهاز ده مسجّل قبل كده</strong>
+      <div id="warnText"></div>
+      <div class="actions">
+        <button id="confirmBtn" type="button">تأكيد التسجيل</button>
+        <button id="cancelBtn" type="button">إلغاء</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="card" id="doneCard" hidden>
+    <div class="done">
+      <div class="done-title">
+        <div class="tick">✓</div>
+        <h2>تم الحفظ</h2>
+      </div>
+      <p class="lead">البيانات دي اتسجلت في قاعدة البيانات:</p>
+      <table>
+        <tbody id="doneBody"></tbody>
+      </table>
+      <button id="againBtn" type="button">تسجيل موظف آخر على نفس الجهاز</button>
+    </div>
+  </div>
+
+  <footer>الراوتر والماك بيتسجلوا تلقائيًا من السيرفر، واللي مش بيتقرأ بيتسجل فاضي.</footer>
+</div>
+
+<script>
+(function () {
+  var form = document.getElementById('form');
+  var formCard = document.getElementById('formCard');
+  var doneCard = document.getElementById('doneCard');
+  var doneBody = document.getElementById('doneBody');
+  var courtSel = document.getElementById('court');
+  var nameIn = document.getElementById('name');
+  var phoneIn = document.getElementById('phone');
+  var saveBtn = document.getElementById('save');
+  var msg = document.getElementById('msg');
+  var warn = document.getElementById('warn');
+  var warnText = document.getElementById('warnText');
+  var confirmBtn = document.getElementById('confirmBtn');
+  var cancelBtn = document.getElementById('cancelBtn');
+  var againBtn = document.getElementById('againBtn');
+
+  var labels = {
+    court: 'المحكمة',
+    employee_name: 'اسم الموظف',
+    phone: 'رقم الواتساب',
+    router_gateway: 'الراوتر جيت واي',
+    router_mac: 'ماك الراوتر',
+    device_ip: 'آي بي الجهاز',
+    device_mac: 'ماك الجهاز'
+  };
+  var monoFields = { router_gateway: 1, router_mac: 1, device_ip: 1, device_mac: 1, phone: 1 };
+
+  function toAsciiDigits(value) {
+    var out = '';
+    for (var i = 0; i < value.length; i++) {
+      var c = value.charCodeAt(i);
+      if (c >= 0x0660 && c <= 0x0669) out += String.fromCharCode(c - 0x0660 + 48);
+      else if (c >= 0x06F0 && c <= 0x06F9) out += String.fromCharCode(c - 0x06F0 + 48);
+      else out += value.charAt(i);
+    }
+    return out;
+  }
+
+  function showMsg(text, kind) {
+    msg.textContent = text;
+    msg.className = 'msg ' + kind;
+    msg.hidden = false;
+  }
+
+  function clearMsg() {
+    msg.hidden = true;
+    msg.textContent = '';
+  }
+
+  function scrollToElement(el) {
+    var offset = window.pageYOffset || document.documentElement.scrollTop || 0;
+    var top = el.getBoundingClientRect().top + offset - 16;
+    window.scrollTo(0, top > 0 ? top : 0);
+  }
+
+  function setBusy(busy) {
+    saveBtn.disabled = busy;
+    confirmBtn.disabled = busy;
+    saveBtn.textContent = busy ? 'جاري الحفظ…' : 'حفظ';
+  }
+
+  function loadCourts() {
+    var request = new XMLHttpRequest();
+    request.open('GET', '/api/courts', true);
+    request.onreadystatechange = function () {
+      if (request.readyState !== 4) return;
+      if (request.status !== 200) {
+        showMsg('تعذر تحميل قائمة المحاكم. حدّث الصفحة، ولو المشكلة استمرت كلّم المسؤول.', 'error');
+        return;
+      }
+      var data;
+      try { data = JSON.parse(request.responseText); } catch (e) { data = null; }
+      var courts = (data && data.courts) || [];
+      for (var i = 0; i < courts.length; i++) {
+        var option = document.createElement('option');
+        option.value = String(courts[i].id);
+        option.textContent = courts[i].name;
+        courtSel.appendChild(option);
+      }
+      if (courts.length === 0) {
+        showMsg('قائمة المحاكم فاضية. افتح ملف courts.csv اللي جانب البرنامج، اكتب أسماء المحاكم، وأعد تشغيل البرنامج.', 'error');
+      }
+    };
+    request.send();
+  }
+
+  phoneIn.addEventListener('input', function () {
+    var clean = toAsciiDigits(this.value).replace(/[^0-9]/g, '').slice(0, 11);
+    if (this.value !== clean) this.value = clean;
+    var hint = document.getElementById('phoneHint');
+    if (clean.length === 0) hint.textContent = '11 رقم بالظبط، من غير مسافات.';
+    else if (clean.length < 11) hint.textContent = 'ناقص ' + (11 - clean.length) + ' رقم.';
+    else hint.textContent = 'الرقم مظبوط: 11 رقم.';
+  });
+
+  function submit(confirmDevice) {
+    var courtId = courtSel.value;
+    var name = nameIn.value.replace(/\s+/g, ' ').replace(/^ | $/g, '');
+    var phone = phoneIn.value;
+
+    if (!courtId) { showMsg('اختر المحكمة الأول.', 'error'); courtSel.focus(); return; }
+    if (name.length < 2) { showMsg('اكتب اسم الموظف.', 'error'); nameIn.focus(); return; }
+    if (phone.length !== 11) { showMsg('رقم الواتساب لازم يكون 11 رقم بالظبط.', 'error'); phoneIn.focus(); return; }
+
+    clearMsg();
+    setBusy(true);
+
+    var request = new XMLHttpRequest();
+    request.open('POST', '/api/register', true);
+    request.setRequestHeader('Content-Type', 'application/json');
+    request.onreadystatechange = function () {
+      if (request.readyState !== 4) return;
+      setBusy(false);
+      var body;
+      try { body = JSON.parse(request.responseText); } catch (e) { body = null; }
+
+      if (request.status === 0) {
+        showMsg('تعذر الاتصال بالبرنامج. اتأكد إنه شغال وحاول تاني.', 'error');
+        return;
+      }
+      if (!body) {
+        showMsg('حصل خطأ غير متوقع. حاول تاني.', 'error');
+        return;
+      }
+      if (body.ok) {
+        warn.hidden = true;
+        showDone(body.record);
+        return;
+      }
+      if (body.code === 'device_registered') {
+        warnText.textContent = body.message || 'الجهاز ده مسجّل قبل كده باسم موظف تاني.';
+        warn.hidden = false;
+        scrollToElement(warn);
+        return;
+      }
+      showMsg(body.message || 'تعذر الحفظ. راجع البيانات وحاول تاني.', 'error');
+    };
+    request.send(JSON.stringify({
+      courtId: Number(courtId),
+      name: name,
+      phone: phone,
+      confirmDevice: !!confirmDevice
+    }));
+  }
+
+  function showDone(record) {
+    doneBody.innerHTML = '';
+    var order = ['court', 'employee_name', 'phone', 'router_gateway', 'router_mac', 'device_ip', 'device_mac'];
+    for (var i = 0; i < order.length; i++) {
+      var key = order[i];
+      var value = record[key];
+      var row = document.createElement('tr');
+      var th = document.createElement('th');
+      th.textContent = labels[key];
+      var td = document.createElement('td');
+      if (value) {
+        td.textContent = value;
+        td.className = (monoFields[key] ? 'mono' : 'rtl');
+      } else {
+        td.className = 'rtl';
+        var span = document.createElement('span');
+        span.className = 'none';
+        span.textContent = 'لم يُتعرف عليه تلقائيًا';
+        td.appendChild(span);
+      }
+      row.appendChild(th);
+      row.appendChild(td);
+      doneBody.appendChild(row);
+    }
+    formCard.hidden = true;
+    doneCard.hidden = false;
+    scrollToElement(doneCard);
+  }
+
+  function resetForNext() {
+    nameIn.value = '';
+    phoneIn.value = '';
+    document.getElementById('phoneHint').textContent = '11 رقم بالظبط، من غير مسافات.';
+    warn.hidden = true;
+    clearMsg();
+    doneCard.hidden = true;
+    formCard.hidden = false;
+    nameIn.focus();
+    scrollToElement(formCard);
+  }
+
+  form.addEventListener('submit', function (event) {
+    event.preventDefault();
+    submit(false);
+  });
+  confirmBtn.addEventListener('click', function () { submit(true); });
+  cancelBtn.addEventListener('click', function () { warn.hidden = true; nameIn.focus(); });
+  againBtn.addEventListener('click', resetForNext);
+
+  loadCourts();
+})();
+</script>
+</body>
+</html>

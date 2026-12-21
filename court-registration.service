@@ -1,0 +1,27 @@
+# تسجيل بيانات الموظفين — systemd unit for Ubuntu / Debian
+#
+# sudo cp court-registration.service /etc/systemd/system/
+# sudo systemctl daemon-reload
+# sudo systemctl enable --now court-registration
+# journalctl -u court-registration -f      (لمتابعة اللوج)
+#
+# عدّل User و WorkingDirectory لو حطيت الملفات في مكان تاني.
+
+[Unit]
+Description=Court registration (تسجيل بيانات الموظفين)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=courts
+Group=courts
+WorkingDirectory=/opt/court-registration
+ExecStart=/usr/bin/java -jar /opt/court-registration/court-registration.jar --port 8080
+Restart=always
+RestartSec=3
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target
