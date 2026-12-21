@@ -33,6 +33,8 @@ import java.util.Map;
  */
 public final class App {
 
+    static final String VERSION = "1.0.1";
+
     private static Db db;
     private static NetInfo net;
     private static boolean trustProxy;
@@ -45,8 +47,7 @@ public final class App {
         }
 
         int port = intArg(args, "--port", envInt("PORT", 8080));
-        Path dataDir = Paths.get(strArg(args, "--data", System.getenv().getOrDefault("DATA_DIR", ".")))
-                .toAbsolutePath().normalize();
+        Path dataDir = AppDir.dataDirectory(args);
         trustProxy = hasFlag(args, "--trust-proxy")
                 || "true".equalsIgnoreCase(System.getenv().getOrDefault("TRUST_PROXY", "false"));
         Files.createDirectories(dataDir);
@@ -259,14 +260,15 @@ public final class App {
         StringBuilder sb = new StringBuilder();
         sb.append('\n');
         sb.append("============================================================\n");
-        sb.append("  Court registration server\n");
+        sb.append("  Court registration ").append(VERSION).append("  |  server\n");
         sb.append("------------------------------------------------------------\n");
         sb.append("  Open in a browser:  http://localhost:").append(port).append('\n');
         for (String ip : localAddresses()) {
             sb.append("  From another PC:    http://").append(ip).append(':').append(port).append('\n');
         }
-        sb.append("  Database:           ").append(dbFile).append('\n');
-        sb.append("  Courts file:        ").append(seed.file()).append("  (").append(courts).append(" courts)\n");
+        sb.append("  Database file:      ").append(dbFile).append("   (SQLite, created on first run)\n");
+        sb.append("  Courts file:        ").append(seed.file()).append("   (").append(courts).append(" courts)\n");
+        sb.append("  Data folder:        ").append(dbFile.getParent()).append('\n');
         sb.append("============================================================\n\n");
         System.out.println(sb);
         System.out.flush();

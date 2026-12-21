@@ -35,8 +35,14 @@ public final class NetInfo {
     private static final long GATEWAY_TTL_MS = 10L * 60L * 1000L;
     private static final long MAC_TTL_MS = 60L * 1000L;
 
-    private final boolean windows =
-            System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("win");
+    private final boolean windows = windowsHost();
+
+    /** -Dnet.os=windows forces the Windows code path, which is how it is tested off Windows. */
+    private static boolean windowsHost() {
+        String override = System.getProperty("net.os");
+        String name = override != null ? override : System.getProperty("os.name", "");
+        return name.toLowerCase(Locale.ROOT).contains("win");
+    }
     private final Map<String, Cached> gateways = new ConcurrentHashMap<>();
     private final Map<String, Cached> macs = new ConcurrentHashMap<>();
 
@@ -81,7 +87,7 @@ public final class NetInfo {
 
     private String firstHop(String ip) {
         List<String> command = windows
-                ? Arrays.asList("tracert", "-d", "-h", "2", "-w", "600", ip)
+                ? Arrays.asList("tracert", "-4", "-d", "-h", "2", "-w", "600", ip)
                 : Arrays.asList("traceroute", "-n", "-q", "1", "-w", "1", "-m", "2", ip);
         String output = run(command, 6000);
         if (output == null) return null;
@@ -102,6 +108,20 @@ public final class NetInfo {
 
     private String defaultGateway() {
         if (windows) {
+            // The active-routes table is numeric, so it reads the same on a non-English Windows
+            // where the `ipconfig` labels are translated. Line shape:
+            //   0.0.0.0          0.0.0.0      192.168.1.1    192.168.1.10     35
+            String routes = run(Arrays.asList("route", "print", "-4"), 3000);
+            if (routes != null) {
+                for (String line : routes.split("\\R")) {
+                    String trimmed = line.trim();
+                    if (!trimmed.startsWith("0.0.0.0")) continue;
+                    List<String> found = new ArrayList<>();
+                    Matcher matcher = IPV4_IN_TEXT.matcher(trimmed);
+                    while (matcher.find()) found.add(matcher.group());
+                    if (found.size() >= 3) return found.get(2);
+                }
+            }
             String config = run(Arrays.asList("ipconfig"), 3000);
             if (config == null) return null;
             for (String line : config.split("\\R")) {

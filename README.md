@@ -58,16 +58,22 @@ java -jar court-registration.jar --port 8080
 
 ## 2) التشغيل على ويندوز
 
-1. ركّب Java 11 أو أحدث (مثلًا من https://adoptium.net).
-2. حط `court-registration.jar` و `run.bat` و `courts.csv` في فولدر واحد.
+1. حط `court-registration.jar` و `run.bat` و `courts.csv` في فولدر واحد.
+2. جافا: يا إما تركّب Java 11 أو أحدث (من https://adoptium.net)، يا إما تحط فولدر **`jdk-17`** جنب `run.bat` وهو هيلاقيه ويستخدمه لوحده.
 3. دبل كليك على `run.bat`.
 
-هيفتح نافذة سوداء فيها العنوان اللي تفتح بيه الصفحة، مثل:
-`http://192.168.1.10:8080`
+**اللي `run.bat` بيعمله:**
 
-لو عايز الصفحة تتفتح لوحدها: افتح المتصفح على العنوان ده.
+- بيحوّل نافذة الأوامر لـ UTF-8 (`chcp 65001`) وينتقل لفولدر الملف نفسه.
+- بيدوّر على فولدر `jdk*` أو `jre*` جنبه ويستخدم `bin\java.exe` بتاعه (لو الاتنين موجودين، الـ JDK هو اللي بيتاخد).
+- لو ملقاش فولدر، بيستخدم `java` اللي على PATH، ولو مش موجود بيقولك تركّب جافا.
+- بيشغّل `court-registration.jar --port 8080`.
+- بيفتح الصفحة في المتصفح الافتراضي لوحده أول ما السيرفر يرد على `/health`.
+- لو البرنامج وقف أو حصل خطأ، النافذة بتفضل مفتوحة (`pause`) عشان تقرا الرسالة.
 
 **ملاحظة:** سيب نافذة الـ cmd مفتوحة، هي السيرفر. لما تقفلها البرنامج بيقف.
+
+**مفيش أي حاجة تتركب زيادة لقراءة الجيت واي على ويندوز:** البرنامج بيستخدم `tracert` و `arp` و `route` و `ipconfig`، وكلهم موجودين جوّه ويندوز أصلًا.
 
 ---
 
@@ -128,15 +134,23 @@ java -jar court-registration.jar --port 8080
 
 ## 6) قاعدة البيانات والنسخ الاحتياطي
 
-- الملف: `court-registration.db` (جنب الجرة أو في فولدر `--data`).
+**مكان الملف:** `court-registration.db` في نفس فولدر الجرة بالظبط (على ويندوز: جنب `run.bat` و `court-registration.jar`؛ على أوبنتو: `/opt/court-registration/court-registration.db`).
+مش جوّه الجرة، ولا في فولدر مخفي، ولا في AppData.
+
+- البرنامج بيعمل الملف لوحده أول مرة يشتغل.
+- المسار الكامل بيظهر في بداية التشغيل في النافذة (سطر `Database file:`) وفي `journalctl -u court-registration`.
+- عايز تحطه في مكان تاني؟ `--data /path/to/folder` أو `DATA_DIR=/path/to/folder`.
 - SQLite بوضع WAL، فبيبقى جنبه ملفين مؤقتين `-wal` و `-shm` — طبيعي، متمسحهمش وانت شغال.
-- **نسخة احتياطية:**
+
+**نسخة احتياطية على أوبنتو:**
 
 ```bash
 sudo systemctl stop court-registration
 sudo cp /opt/court-registration/court-registration.db /root/court-registration-$(date +%F).db
 sudo systemctl start court-registration
 ```
+
+**نسخة احتياطية على ويندوز:** اقفل نافذة `run.bat` الأول (عشان الملف يتحرّر)، وبعدين انسخ `court-registration.db` من الفولدر لأي مكان تاني.
 
 - **تصدير CSV** (يفتح في Excel بالعربي): من المتصفح
   `http://<السيرفر>:8080/api/records.csv`
@@ -147,7 +161,7 @@ sudo systemctl start court-registration
 
 ```bash
 java -jar court-registration.jar --port 8080          # البورت (افتراضي 8080)
-java -jar court-registration.jar --data /var/lib/court # مكان قاعدة البيانات و courts.csv
+java -jar court-registration.jar --data /var/lib/court # فولدر تاني لقاعدة البيانات و courts.csv (الافتراضي: فولدر الجرة)
 java -jar court-registration.jar --trust-proxy        # لو ورا reverse proxy، يقرأ آي بي العميل من X-Forwarded-For
 ```
 
@@ -179,8 +193,9 @@ Java 11+ و Maven 3.8+.
 ## How the automatic fields are resolved (English)
 
 - **Client IP:** the request's remote address (`X-Forwarded-For` only with `--trust-proxy`).
-- **Router gateway:** `ip route get <client>` on Linux when it reports a `via`; otherwise the first hop of `traceroute -n -q 1 -m 2 <client>` (Windows: `tracert -d -h 2`). When the client is on the server's own subnet there is no hop between them, so the LAN router (the server's default gateway) is recorded instead.
-- **Router MAC / device MAC:** the server's neighbour table (`ip neigh show <ip>`, falling back to `arp -n`; Windows `arp -a`). Entries exist only for hosts on the same link.
+- **Router gateway:** `ip route get <client>` on Linux when it reports a `via`; otherwise the first hop of `traceroute -n -q 1 -m 2 <client>`. On Windows the first hop comes from `tracert -4 -d -h 2 -w 600`, with `route print -4` (the `0.0.0.0 0.0.0.0 <gateway>` line) as the fallback, so nothing has to be installed. When the client is on the server's own subnet there is no hop between them, so the LAN router (the server's default gateway) is recorded instead.
+- **Router MAC / device MAC:** the server's neighbour table (`ip neigh show <ip>`, falling back to `arp -n`; Windows `arp -a <ip>`). Entries exist only for hosts on the same link.
+- **Database:** `<jar folder>/court-registration.db`, created on first run; `--data` / `DATA_DIR` moves it.
 - Every lookup is best-effort and time-bounded (a few seconds); an unresolved field is stored as NULL and the save still succeeds.
 
 ## License

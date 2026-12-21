@@ -58,7 +58,7 @@ public final class CourtSeed {
         candidates.add(workingDir);
         Path dataDirFile = dataDir.resolve("courts.csv").toAbsolutePath().normalize();
         if (!dataDirFile.equals(workingDir)) candidates.add(dataDirFile);
-        candidates.add(jarDirectory().resolve("courts.csv"));
+        candidates.add(AppDir.jarDirectory().resolve("courts.csv"));
 
         for (Path candidate : candidates) {
             if (Files.isRegularFile(candidate)) {
@@ -70,7 +70,9 @@ public final class CourtSeed {
         }
 
         // Nothing on disk yet: drop the bundled list next to the jar so it can be edited.
-        Path target = Files.isWritable(jarDirectory()) ? jarDirectory().resolve("courts.csv") : workingDir;
+        Path target = Files.isWritable(AppDir.jarDirectory())
+                ? AppDir.jarDirectory().resolve("courts.csv")
+                : workingDir;
         try (InputStream in = CourtSeed.class.getResourceAsStream("/courts.csv")) {
             if (in != null) {
                 Files.copy(in, target, StandardCopyOption.REPLACE_EXISTING);
@@ -131,12 +133,5 @@ public final class CourtSeed {
         return names;
     }
 
-    private static Path jarDirectory() {
-        try {
-            Path location = Paths.get(CourtSeed.class.getProtectionDomain().getCodeSource().getLocation().toURI());
-            return Files.isDirectory(location) ? location : location.getParent();
-        } catch (Exception e) {
-            return Paths.get(".").toAbsolutePath().normalize();
-        }
-    }
+
 }
