@@ -38,7 +38,7 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public final class App {
 
-    static final String VERSION = "1.5.4";
+    static final String VERSION = "1.5.5";
 
     private static Db db;
     private static NetInfo net;
@@ -249,12 +249,23 @@ public final class App {
 
         // One registration per machine, and it is a real block: the page is replaced by the
         // «already registered» card and a direct post from that machine is refused here.
+        //
+        // The machine is its address as this server sees it: on a court LAN each PC has its own
+        // private address, so the PCs of one court each register once while the court stays open.
+        // The browser token is a second, narrower guard: it stops the same page submitting twice
+        // even if the address changes mid-visit, and it can never block a different PC.
         String ip = clientIp(ctx);
         String token = deviceToken(ctx);
-        Map<String, Object> onDevice = db.registrationByToken(token);
-        boolean blocked = onDevice != null && !db.tokenReleased(token);
-        logDevice("register", ip, token, onDevice, blocked,
-                db.registrationsByAnyDeviceIp(deviceKeys(ip)).size());
+        List<String> keys = deviceKeys(ip);
+        List<Map<String, Object>> sameIpRows = db.registrationsByAnyDeviceIp(keys);
+        Map<String, Object> onDevice = sameIpRows.isEmpty() ? null : sameIpRows.get(sameIpRows.size() - 1);
+        Map<String, Object> onToken = db.registrationByToken(token);
+        boolean blockedByIp = onDevice != null && !db.deviceReleasedAny(keys);
+        boolean blockedByToken = onToken != null && !db.tokenReleased(token);
+        boolean blocked = blockedByIp || blockedByToken;
+        if (onDevice == null && onToken != null) onDevice = onToken;
+        logDevice("register", ip, token, onDevice, blocked, sameIpRows.size(),
+                blockedByIp ? "address" : (blockedByToken ? "browser token" : ""));
         String stored = storedAddress(ip);
         if (!stored.equals(ip)) {
             System.out.println("[device] storing " + stored + " instead of " + ip
@@ -456,6 +467,26 @@ public final class App {
         return fresh;
     }
 
+    /** True for an address that cannot be a court LAN address, so NAT sharing is likely. */
+    private static boolean isPublicAddress(String ip) {
+        if (ip == null || ip.isEmpty()) return false;
+        if (ip.startsWith("10.") || ip.startsWith("127.") || ip.startsWith("192.168.")
+                || ip.startsWith("169.254.") || ip.startsWith("::1") || ip.startsWith("fc")
+                || ip.startsWith("fd") || ip.startsWith("fe80")) return false;
+        if (ip.startsWith("172.")) {
+            String[] parts = ip.split("\\.");
+            if (parts.length > 1) {
+                try {
+                    int second = Integer.parseInt(parts[1]);
+                    return !(second >= 16 && second <= 31);
+                } catch (NumberFormatException ignored) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
     private static List<String> deviceKeys(String ip) {
         List<String> keys = new ArrayList<>();
         if (ip == null || ip.isEmpty()) return keys;
@@ -473,7 +504,7 @@ public final class App {
 
     /** One console line per device check: what identified the device and what it found. */
     private static void logDevice(String where, String ip, String token, Map<String, Object> existing,
-                                  boolean blocked, int sameIpRows) {
+                                  boolean blocked, int sameIpRows, String blockedOn) {
         StringBuilder sb = new StringBuilder("[device] ").append(where);
         sb.append("  ip=").append(ip.isEmpty() ? "-" : ip);
         sb.append("  token=").append(token == null || token.isEmpty() ? "no" : "yes");
@@ -482,8 +513,12 @@ public final class App {
         sb.append("  existing=").append(existing == null ? "none" : "#" + existing.get("id"));
         sb.append("  sameIp=").append(sameIpRows);
         sb.append("  blocked=").append(blocked ? "yes" : "no");
+        if (blocked && blockedOn != null && !blockedOn.isEmpty()) sb.append("  by=").append(blockedOn);
         if (sameIpRows > 0 && !blocked) {
-            sb.append("  (another machine registered from this address; the address alone is not a block)");
+            sb.append("  (this address is already registered; this is a different browser, allowed)");
+        }
+        if (isPublicAddress(ip)) {
+            sb.append("  (public address: every device behind that NAT shares it and shares this block)");
         }
         System.out.println(sb);
     }
@@ -685,10 +720,17 @@ public final class App {
     private static void deviceState(Context ctx) {
         String ip = clientIp(ctx);
         String token = deviceToken(ctx);
-        List<Map<String, Object>> rows = db.registrationsByToken(token);
-        boolean blocked = !rows.isEmpty() && !db.tokenReleased(token);
-        logDevice("load", ip, token, rows.isEmpty() ? null : rows.get(rows.size() - 1), blocked,
-                db.registrationsByAnyDeviceIp(deviceKeys(ip)).size());
+        List<String> keys = deviceKeys(ip);
+        List<Map<String, Object>> rows = db.registrationsByAnyDeviceIp(keys);
+        boolean blockedByIp = !rows.isEmpty() && !db.deviceReleasedAny(keys);
+        boolean blockedByToken = false;
+        if (rows.isEmpty()) {
+            rows = db.registrationsByToken(token);
+            blockedByToken = !rows.isEmpty() && !db.tokenReleased(token);
+        }
+        boolean blocked = blockedByIp || blockedByToken;
+        logDevice("load", ip, token, rows.isEmpty() ? null : rows.get(rows.size() - 1), blocked, rows.size(),
+                blockedByIp ? "address" : (blockedByToken ? "browser token" : ""));
         boolean updateMode = db.updateMode();
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("registered", blocked);
@@ -729,9 +771,10 @@ public final class App {
         }
         String ip = clientIp(ctx);
         String token = deviceToken(ctx);
-        List<Map<String, Object>> existing = db.registrationsByToken(token);
+        List<Map<String, Object>> existing = db.registrationsByAnyDeviceIp(deviceKeys(ip));
+        if (existing.isEmpty()) existing = db.registrationsByToken(token);
         logDevice("update", ip, token, existing.isEmpty() ? null : existing.get(existing.size() - 1),
-                !existing.isEmpty(), db.registrationsByAnyDeviceIp(deviceKeys(ip)).size());
+                !existing.isEmpty(), existing.size(), existing.isEmpty() ? "" : "address");
         if (existing.isEmpty()) {
             fail(ctx, 409, "device_not_registered",
                     "الجهاز ده مفيهوش تسجيل، فمفيش حاجة تتعدّل. سجّل من الأول.");
@@ -911,16 +954,15 @@ public final class App {
         } else {
             String ip = str(record.get("device_ip")).trim();
             String token = db.deviceTokenOf(id);
-            if (!token.isEmpty()) {
-                db.releaseToken(token);
-                System.out.println("[device] release  record=" + id + "  by=token  ip=" + ip);
-                message = "device_released";
-            } else if (ip.isEmpty()) {
+            if (ip.isEmpty() && token.isEmpty()) {
                 message = "device_norelease";
             } else {
-                // A row written before the token existed: the address is all there is to release.
-                db.releaseDevice(ip);
-                System.out.println("[device] release  record=" + id + "  by=ip  ip=" + ip);
+                // Both guards are cleared together, so a released machine really can register
+                // again whichever of the two was holding it.
+                if (!ip.isEmpty()) db.releaseDevice(ip);
+                if (!token.isEmpty()) db.releaseToken(token);
+                System.out.println("[device] release  record=" + id + "  ip=" + ip
+                        + "  token=" + (token.isEmpty() ? "no" : "yes"));
                 message = "device_released";
             }
         }

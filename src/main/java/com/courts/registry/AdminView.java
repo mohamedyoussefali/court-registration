@@ -181,6 +181,9 @@ final class AdminView {
             String court = str(r.get("court_name"));
             String phone = str(r.get("phone"));
             String deviceIp = str(r.get("device_ip"));
+            String deviceToken = str(r.get("device_token"));
+            String tokenMark = deviceToken.isEmpty() ? ""
+                    : deviceToken.substring(0, Math.min(6, deviceToken.length())) + "…";
             String gateway = str(r.get("router_gateway"));
             String createdAt = str(r.get("created_at"));
             long id = ((Number) r.get("id")).longValue();
@@ -198,7 +201,12 @@ final class AdminView {
             sb.append("<td>").append(esc(court)).append("</td>");
             sb.append("<td class=\"name\">").append(esc(name)).append("</td>");
             sb.append("<td class=\"mono\">").append(esc(phone)).append("</td>");
-            sb.append("<td class=\"mono\">").append(orDash(deviceIp)).append("</td>");
+            sb.append("<td class=\"mono\">").append(orDash(deviceIp));
+            if (!tokenMark.isEmpty()) {
+                sb.append("<small class=\"tok\" title=\"معرّف المتصفح اللي سجّل (أول 6 حروف)\">tok ")
+                  .append(esc(tokenMark)).append("</small>");
+            }
+            sb.append("</td>");
             sb.append("<td class=\"mono\">").append(orDash(gateway)).append("</td>");
             sb.append("<td class=\"mono when\">").append(esc(prettyWhen(createdAt))).append("</td>");
             boolean deviceReleased = !deviceIp.isEmpty() && releasedIps.contains(deviceIp);
@@ -587,6 +595,7 @@ final class AdminView {
             + ".updmode.on{background:#F2F5E6;border-color:#CBD3A8}"
             + ".updlabel{font-size:13.5px;font-weight:700;color:var(--ink)}"
             + ".updnote{font-size:12.5px;color:var(--muted);flex:1 1 320px}"
+            + ".tok{display:block;font-size:10.5px;color:var(--muted);direction:ltr;text-align:left;margin-top:2px}"
             + ".updmode form{margin:0}"
             + ".summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin:0 0 12px}"
             + ".scard{background:var(--cream);border:1px solid var(--cream-line);border-radius:12px;padding:9px 14px;"

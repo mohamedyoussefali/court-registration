@@ -1266,6 +1266,7 @@ public final class Db implements AutoCloseable {
         row.put("phone", rs.getString("phone"));
         row.put("router_gateway", rs.getString("router_gateway"));
         row.put("device_ip", rs.getString("device_ip"));
+        row.put("device_token", rs.getString("device_token"));
         row.put("created_at", rs.getString("created_at"));
         return row;
     }
