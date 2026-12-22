@@ -14,16 +14,12 @@
     scroll="yes"
     singleinstance="yes"
     contextmenu="no" />
-<script language="JScript" type="text/javascript">
-// Any script error lands here as an Arabic line in the page instead of the English
-// "Script Error" dialog. Returning true tells the host the error was handled.
+<script type="text/javascript">
+// A script error shows as an Arabic line in the page instead of the English "Script Error"
+// dialog. Returning true tells the host the error was handled.
 window.onerror = function (msg, url, line) {
   try {
-    var box = document.getElementById("msg");
-    if (box) {
-      box.style.color = "#8B2500";
-      box.innerText = "حصل خطأ في الصفحة (سطر " + line + "). ابعت الصورة دي للمسؤول.";
-    }
+    showError("حصل خطأ في الصفحة (سطر " + line + "): " + msg);
   } catch (e) {}
   return true;
 };
@@ -40,7 +36,7 @@ window.onerror = function (msg, url, line) {
   table.facts{width:100%;border-collapse:collapse;font-size:13px;table-layout:fixed}
   table.facts td{padding:3px 6px;border-bottom:1px dashed #E6DCC4}
   table.facts td.k{color:#7a7466;width:40%}
-  table.facts td.v{font-family:Consolas,monospace;direction:ltr;text-align:left}
+  table.facts td.v{font-family:Consolas,monospace;direction:ltr;text-align:left;word-break:break-all}
   label{font-size:13px;color:#7a7466;display:block;margin:8px 0 3px}
   select,input{font-family:Tahoma,sans-serif;font-size:14px;padding:6px 8px;border:1px solid #E6DCC4;background:#fff;width:100%;box-sizing:border-box;max-width:100%}
   input.ltr{direction:ltr;font-family:Consolas,monospace}
@@ -50,6 +46,7 @@ window.onerror = function (msg, url, line) {
   button{font-family:Tahoma,sans-serif;font-size:14px;padding:8px 16px;border:0;background:#AD8D42;color:#fff;cursor:pointer}
   button.ghost{background:#fff;color:#4C5717;border:1px solid #E6DCC4}
   button.del{background:#fff;color:#8B2500;border:1px solid #E6DCC4;padding:6px 10px}
+  button[disabled]{opacity:.55;cursor:default}
   .actions{margin-top:12px}
   .msg{margin-top:10px;font-size:13px;line-height:1.7}
   .big{font-size:19px;font-weight:bold;line-height:1.9}
@@ -57,6 +54,8 @@ window.onerror = function (msg, url, line) {
   .files div{direction:ltr;unicode-bidi:isolate;text-align:left;margin:2px 0}
   .foot{text-align:center;font-size:11px;color:#7a7466;margin-top:14px}
   .hint{font-size:12px;color:#7a7466;line-height:1.6;margin:6px 0 0}
+  .warn{background:#FDF3F1;border:1px solid #E4B4A8;color:#8B2500;padding:8px 10px;margin-top:8px;font-size:13px;line-height:1.7;display:none}
+  .diag{font-family:Consolas,monospace;font-size:11.5px;direction:ltr;text-align:left;background:#F7F4EC;border:1px solid #E6DCC4;padding:8px;margin-top:8px;white-space:pre-wrap;display:none;max-height:220px;overflow:auto}
 </style>
 </head>
 <body>
@@ -75,9 +74,14 @@ window.onerror = function (msg, url, line) {
       <tr><td class="k">MAC الكارت</td><td class="v" id="fMac">—</td></tr>
       <tr><td class="k">ترتيب المسار (metric)</td><td class="v" id="fMetric">—</td></tr>
       <tr><td class="k">ويندوز</td><td class="v" id="fWindows">—</td></tr>
+      <tr><td class="k">مصدر القراءة</td><td class="v" id="fSource">—</td></tr>
     </table>
-    <p class="hint">لو أي قيمة فاضية أو غلط، متكملش — كلّم المسؤول.</p>
-    <p class="hint" id="factsWarn" style="color:#8B2500"></p>
+    <div class="warn" id="warnBox"></div>
+    <div class="diag" id="diagBox"></div>
+    <div class="actions">
+      <button type="button" class="ghost" id="btnDiag" style="font-size:12px;padding:6px 12px">تشخيص</button>
+      <button type="button" class="ghost" id="btnRetry" style="font-size:12px;padding:6px 12px">إعادة قراءة الجهاز</button>
+    </div>
   </div>
 
   <div class="card">
@@ -94,467 +98,601 @@ window.onerror = function (msg, url, line) {
       </tr>
     </table>
     <div class="actions">
-      <button class="ghost" id="btnAdd">+ موظف آخر</button>
+      <button type="button" class="ghost" id="btnAdd">+ موظف آخر</button>
     </div>
     <p class="hint">كل موظف بيتحفظ له ملف لوحده جنب الأداة. لو الجهاز عليه أكتر من موظف، اضغط «+ موظف آخر» قبل الحفظ.</p>
   </div>
 
   <div class="actions">
-    <button id="btnSave">حفظ</button>
+    <button type="button" id="btnSave">حفظ</button>
   </div>
   <div class="msg" id="msg"></div>
   <div class="foot">جميع الحقوق محفوظة © وزارة العدل</div>
 </div>
 
+<script type="text/javascript">
+// ------------------------------------------------------------------ state
+var g = {
+  computer: "", adapter: "", ip: "", gateway: "", mac: "", windows: "", metric: "",
+  folder: "", source: "", notes: [], diag: [], warnings: []
+};
+var gRowCount = 0;
 
+function $(id) { return document.getElementById(id); }
 
-<script language="VBScript">
-Dim gComputer, gAdapter, gIp, gGateway, gMac, gWindows, gFolder, gRowCount, gMetric
+function trim(v) { return (v === null || v === undefined) ? "" : String(v).replace(/^\s+|\s+$/g, ""); }
 
-' The page is all VBScript, and an inline handler such as onload="Init()" would be parsed as
-' JScript and fail with "Init is undefined". The events are bound here instead, by name.
-Sub window_onload()
-    On Error Resume Next
-    Init
-    If Err.Number <> 0 Then
-        ShowMsg ("حصل خطأ وأنا بجهّز الأداة (" & Err.Description & "). اقفل الأداة وافتحها تاني، ولو حصل نفس الحكاية ابعت الصورة دي للمسؤول."), False
-    End If
-End Sub
+function pad2(v) { return (v < 10 ? "0" : "") + v; }
 
-Sub btnAdd_onclick()
-    On Error Resume Next
-    AddRow
-    If Err.Number <> 0 Then ShowMsg ("مقدرتش أضيف صف جديد (" & Err.Description & ")."), False
-End Sub
+function stamp() {
+  var d = new Date();
+  return d.getFullYear() + pad2(d.getMonth() + 1) + pad2(d.getDate()) + "-" + pad2(d.getHours()) + pad2(d.getMinutes());
+}
 
-Sub btnSave_onclick()
-    On Error Resume Next
-    Save
-    If Err.Number <> 0 Then ShowMsg ("حصل خطأ وأنا بحفظ الملف (" & Err.Description & "). مفيش ملف اتكتب — جرّب تاني، ولو حصل نفس الحكاية ابعت الصورة دي للمسؤول."), False
-End Sub
+// Local time with the machine's own offset, the same shape the server reads.
+function isoNow() {
+  var d = new Date();
+  var off = -d.getTimezoneOffset();
+  var sign = off < 0 ? "-" : "+";
+  if (off < 0) off = -off;
+  return d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate()) + "T" +
+    pad2(d.getHours()) + ":" + pad2(d.getMinutes()) + ":" + pad2(d.getSeconds()) +
+    sign + pad2(Math.floor(off / 60)) + ":" + pad2(off % 60);
+}
 
-' The × button of a row that was added later has no handler of its own (a handler written in
-' the markup runs as JScript), so the click is caught once, here, for the whole page.
-Sub document_onclick()
-    Dim el
-    On Error Resume Next
-    Set el = window.event.srcElement
-    If Err.Number <> 0 Then Exit Sub
-    If Not el Is Nothing Then
-        If LCase(CStr(el.className)) = "del" Then RemoveRow el
-    End If
-End Sub
+// A file name Windows accepts, keeping Arabic letters and Latin/digits.
+function safeName(v) {
+  var out = "", i, c, code;
+  v = String(v === null || v === undefined ? "" : v);
+  for (i = 0; i < v.length; i++) {
+    c = v.charAt(i);
+    code = v.charCodeAt(i);
+    if (c === " " || c === "-" || c === "_") { out += "-"; continue; }
+    if (code >= 0x0600 && code <= 0x06FF) { out += c; continue; }
+    if ((code >= 48 && code <= 57) || (code >= 65 && code <= 90) || (code >= 97 && code <= 122)) { out += c; continue; }
+  }
+  while (out.indexOf("--") >= 0) out = out.replace("--", "-");
+  while (out.charAt(0) === "-") out = out.substring(1);
+  while (out.charAt(out.length - 1) === "-") out = out.substring(0, out.length - 1);
+  if (out.length > 40) out = out.substring(0, 40);
+  return out;
+}
 
-Sub Init()
-    window.resizeTo 780, 720
-    gRowCount = 0
-    ReadFacts
-    On Error Resume Next
-    document.getElementById("entity").focus
-End Sub
+function shell() { return new ActiveXObject("WScript.Shell"); }
+function fs() { return new ActiveXObject("Scripting.FileSystemObject"); }
 
-' ------------------------------------------------------------------ network
-Sub ReadFacts()
-    Dim wmi, os, routes, r, adapters, a, bestIdx, bestMetric, bestGw, ip, desc, mac, pass, tried, k
-    On Error Resume Next
-    gComputer = CreateObject("WScript.Shell").ExpandEnvironmentStrings("%COMPUTERNAME%")
-    gFolder = ToolFolder()
-    Set wmi = GetObject("winmgmts:\\.\root\cimv2")
+function note(step, message) {
+  g.notes.push(step + ": " + message);
+}
 
-    Set os = wmi.ExecQuery("SELECT Caption, Version FROM Win32_OperatingSystem")
-    For Each a In os
-        gWindows = Trim(a.Caption & " " & a.Version)
-    Next
+// ------------------------------------------------------------------ where the file goes
+function toolFolder() {
+  var out = "", p, f;
+  try {
+    out = shell().Environment("PROCESS")("COURT_OUT");
+  } catch (e) { out = ""; }
+  out = trim(out);
+  try {
+    if (out && fs().FolderExists(out)) return out;
+  } catch (e) {}
+  try {
+    p = unescape(document.location.pathname).replace(/\//g, "\\");
+    if (p.charAt(0) === "\\") p = p.substring(1);
+    f = fs().GetParentFolderName(p);
+    if (f && isTempFolder(f)) {
+      try {
+        var desk = shell().SpecialFolders("Desktop");
+        if (desk) return desk;
+      } catch (e) {}
+    }
+    return f;
+  } catch (e) {
+    note("فولدر الحفظ", e.message);
+    return "";
+  }
+}
 
-    bestIdx = -1
-    bestMetric = 999999
-    Set routes = wmi.ExecQuery("SELECT InterfaceIndex, NextHop, Metric1 FROM Win32_IP4RouteTable WHERE Destination='0.0.0.0' AND Mask='0.0.0.0'")
-    For Each r In routes
-        If Not IsNull(r.NextHop) Then
-            If r.NextHop <> "0.0.0.0" Then
-                If CLng(r.Metric1) < bestMetric Then
-                    bestMetric = CLng(r.Metric1)
-                    bestIdx = CLng(r.InterfaceIndex)
-                    bestGw = r.NextHop
-                End If
-            End If
-        End If
-    Next
+function isTempFolder(folder) {
+  var low = String(folder).toLowerCase();
+  return low.indexOf("\\appdata\\local\\temp") >= 0 || low.indexOf("\\temp\\") >= 0 || low.substring(low.length - 5) === "\\temp";
+}
 
-    ' walk the default routes in metric order, skipping virtual adapters
-    Set tried = CreateObject("Scripting.Dictionary")
-    pass = 0
-    Do While pass < 12 And bestIdx <> -1
-        pass = pass + 1
-        Set adapters = wmi.ExecQuery("SELECT InterfaceIndex, Description, MACAddress, IPAddress FROM Win32_NetworkAdapterConfiguration WHERE IPEnabled=True")
-        ip = ""
-        desc = ""
-        mac = ""
-        For Each a In adapters
-            If CLng(a.InterfaceIndex) = bestIdx Then
-                desc = a.Description
-                mac = a.MACAddress
-                If Not IsNull(a.IPAddress) Then
-                    For k = 0 To UBound(a.IPAddress)
-                        If InStr(a.IPAddress(k), ".") > 0 And Left(a.IPAddress(k), 8) <> "169.254." Then ip = a.IPAddress(k)
-                    Next
-                End If
-            End If
-        Next
-        If ip <> "" Then
-            If Not IsVirtual(desc) Then
-                If Not IsVirtualIp(ip) Then Exit Do
-            End If
-        End If
-        tried.Add (CStr(bestIdx)), True
-        bestIdx = -1
-        bestMetric = 999999
-        For Each r In routes
-            If Not IsNull(r.NextHop) Then
-                If r.NextHop <> "0.0.0.0" Then
-                    If Not tried.Exists(CStr(r.InterfaceIndex)) Then
-                        If CLng(r.Metric1) < bestMetric Then
-                            bestMetric = CLng(r.Metric1)
-                            bestIdx = CLng(r.InterfaceIndex)
-                            bestGw = r.NextHop
-                        End If
-                    End If
-                End If
-            End If
-        Next
-    Loop
+// ------------------------------------------------------------------ reading the machine
+function isVirtual(desc) {
+  var d = String(desc || "").toLowerCase();
+  var words = ["hyper-v", "vethernet", "wsl", "radmin", "vmware", "virtualbox", "tap-", "openvpn",
+    "wireguard", "loopback", "hamachi", "tailscale", "zerotier", "vpn", "bluetooth", "pseudo"];
+  for (var i = 0; i < words.length; i++) if (d.indexOf(words[i]) >= 0) return true;
+  return false;
+}
 
-    gIp = ip
-    gGateway = bestGw
-    If bestIdx = -1 Then
-        gMetric = ""
-    Else
-        gMetric = bestMetric
-    End If
-    gAdapter = desc
-    gMac = mac
-    On Error GoTo 0
+function isVirtualIp(ip) {
+  var p = String(ip || "").split(".");
+  if (p.length !== 4) return true;
+  var a = p[0], b = p[1], c = p[2];
+  if (a === "26" || a === "127" || a === "0") return true;
+  if (a === "169" && b === "254") return true;
+  if (a === "172" && Number(b) >= 16 && Number(b) <= 31) return true;
+  if (a === "192" && b === "168" && c === "56") return true;
+  return false;
+}
 
-    document.getElementById("fComputer").innerText = gComputer
-    document.getElementById("fAdapter").innerText = gAdapter
-    document.getElementById("fIp").innerText = gIp
-    document.getElementById("fGateway").innerText = gGateway
-    document.getElementById("fMac").innerText = gMac
-    document.getElementById("fWindows").innerText = gWindows
-    document.getElementById("fMetric").innerText = gMetric
+// WMI hands back a VBArray, not a JavaScript array.
+function toArray(v) {
+  if (!v) return [];
+  try { if (typeof v.length === "number") return v; } catch (e) {}
+  try { return (new VBArray(v)).toArray(); } catch (e) { return []; }
+}
 
-    Dim warn
-    warn = ""
-    If gIp = "" Then warn = "مش لاقي كارت شبكة متوصل (آي بي الجهاز فاضي). اتأكد إن الجهاز على الشبكة، وبعدين اقفل الأداة وافتحها تاني."
-    If gGateway = "" And warn = "" Then warn = "مش لاقي بوابة الشبكة. اتأكد إن الجهاز على الشبكة."
-    document.getElementById("factsWarn").innerText = warn
-End Sub
+function firstIp(list) {
+  var arr = toArray(list);
+  for (var i = 0; i < arr.length; i++) {
+    var ip = String(arr[i]);
+    if (ip.indexOf(".") > 0 && ip.substring(0, 8) !== "169.254.") return ip;
+  }
+  return "";
+}
 
-Function IsVirtualIp(ip)
-    Dim p, a, b, c
-    IsVirtualIp = True
-    If ip = "" Then Exit Function
-    p = Split(ip, ".")
-    If UBound(p) <> 3 Then Exit Function
-    a = p(0)
-    b = p(1)
-    c = p(2)
-    If a = "26" Or a = "127" Or a = "0" Then Exit Function
-    If a = "169" And b = "254" Then Exit Function
-    If a = "172" Then
-        If CInt(b) >= 16 And CInt(b) <= 31 Then Exit Function
-    End If
-    If a = "192" And b = "168" And c = "56" Then Exit Function
-    IsVirtualIp = False
-End Function
+// WMI first: it gives the route table, the adapter behind it and the address in one place.
+function readFromWmi() {
+  var wmi, got = false, i;
+  try {
+    wmi = GetObject("winmgmts:\\\\.\\root\\cimv2");
+  } catch (e) {
+    note("WMI", "مش قادر أفتح WMI (" + e.message + ")");
+    return false;
+  }
+  try {
+    var os = new Enumerator(wmi.ExecQuery("SELECT Caption, Version FROM Win32_OperatingSystem"));
+    for (; !os.atEnd(); os.moveNext()) {
+      var o = os.item();
+      g.windows = trim(o.Caption + " " + o.Version);
+    }
+  } catch (e) { note("WMI ويندوز", e.message); }
 
-Function IsVirtual(desc)
-    Dim d
-    d = LCase(desc & "")
-    IsVirtual = False
-    If InStr(d, "hyper-v") > 0 Or InStr(d, "vethernet") > 0 Or InStr(d, "wsl") > 0 _
-       Or InStr(d, "radmin") > 0 Or InStr(d, "vmware") > 0 Or InStr(d, "virtualbox") > 0 _
-       Or InStr(d, "tap-") > 0 Or InStr(d, "openvpn") > 0 Or InStr(d, "wireguard") > 0 _
-       Or InStr(d, "loopback") > 0 Or InStr(d, "hamachi") > 0 Or InStr(d, "tailscale") > 0 _
-       Or InStr(d, "zerotier") > 0 Or InStr(d, "vpn") > 0 Then IsVirtual = True
-End Function
+  var routes = [];
+  try {
+    var rs = new Enumerator(wmi.ExecQuery("SELECT InterfaceIndex, NextHop, Metric1 FROM Win32_IP4RouteTable WHERE Destination='0.0.0.0' AND Mask='0.0.0.0'"));
+    for (; !rs.atEnd(); rs.moveNext()) {
+      var r = rs.item();
+      if (r.NextHop && String(r.NextHop) !== "0.0.0.0") {
+        routes.push({ index: Number(r.InterfaceIndex), metric: Number(r.Metric1), gateway: String(r.NextHop) });
+      }
+    }
+  } catch (e) { note("WMI المسارات", e.message); }
 
-' Where the result file goes.
-' Started from the .cmd, the page itself sits in a temp folder, so the folder the employee
-' double-clicked arrives in COURT_OUT. Run as a plain .hta it is the folder holding the .hta.
-Function ToolFolder()
-    Dim p, outFolder, shell
-    On Error Resume Next
-    Set shell = CreateObject("WScript.Shell")
-    outFolder = shell.Environment("PROCESS")("COURT_OUT")
-    If Err.Number = 0 Then
-        If Len(outFolder) > 0 Then
-            If CreateObject("Scripting.FileSystemObject").FolderExists(outFolder) Then
-                ToolFolder = outFolder
-                Exit Function
-            End If
-        End If
-    End If
-    Err.Clear
-    On Error GoTo 0
-    p = Unescape(document.location.pathname)
-    p = Replace(p, "/", "\")
-    If Left(p, 1) = "\" Then p = Mid(p, 2)
-    outFolder = CreateObject("Scripting.FileSystemObject").GetParentFolderName(p)
-    ' Opened from inside a zip, Windows runs the file from a temp folder: the result would be
-    ' lost there, so it goes to the Desktop instead, and the message shows the real folder.
-    If IsTempFolder(outFolder) Then
-        On Error Resume Next
-        Dim desk
-        desk = CreateObject("WScript.Shell").SpecialFolders("Desktop")
-        If Err.Number = 0 Then
-            If Len(desk) > 0 Then outFolder = desk
-        End If
-        Err.Clear
-        On Error GoTo 0
-    End If
-    ToolFolder = outFolder
-End Function
+  routes.sort(function (a, b) { return a.metric - b.metric; });
 
-Function IsTempFolder(folder)
-    Dim low
-    low = LCase(folder & "")
-    IsTempFolder = (InStr(low, "\appdata\local\temp") > 0) _
-        Or (InStr(low, "\temp\") > 0) _
-        Or (Right(low, 5) = "\temp")
-End Function
+  var adapters = [];
+  try {
+    var as = new Enumerator(wmi.ExecQuery("SELECT InterfaceIndex, Description, MACAddress, IPAddress FROM Win32_NetworkAdapterConfiguration WHERE IPEnabled=True"));
+    for (; !as.atEnd(); as.moveNext()) {
+      var a = as.item();
+      adapters.push({
+        index: Number(a.InterfaceIndex),
+        desc: trim(a.Description),
+        mac: trim(a.MACAddress),
+        ip: firstIp(a.IPAddress)
+      });
+    }
+  } catch (e) { note("WMI الكروت", e.message); }
 
-' ------------------------------------------------------------------ the form
-Sub AddRow()
-    Dim tbl, row, c1, c2, c3, n, p, b
-    Set tbl = document.getElementById("peopleTable")
-    gRowCount = gRowCount + 1
-    Set row = tbl.insertRow(-1)
-    Set c1 = row.insertCell(-1)
-    Set c2 = row.insertCell(-1)
-    Set c3 = row.insertCell(-1)
-    c1.innerHTML = "<input type=""text"" id=""pn" & gRowCount & """ maxlength=""80"" placeholder=""الاسم كما هو في العمل"">"
-    c2.innerHTML = "<input type=""text"" class=""ltr"" id=""pp" & gRowCount & """ maxlength=""11"" placeholder=""01xxxxxxxxx"">"
-    c3.innerHTML = "<button type=""button"" class=""del"">×</button>"
-End Sub
+  for (i = 0; i < adapters.length; i++) {
+    g.diag.push("[WMI] index=" + adapters[i].index + " ip=" + (adapters[i].ip || "-") +
+      " mac=" + (adapters[i].mac || "-") + " name=" + adapters[i].desc);
+  }
 
-Sub RemoveRow(btn)
-    Dim tbl, row
-    On Error Resume Next
-    Set tbl = document.getElementById("peopleTable")
-    Set row = btn.parentNode.parentNode
-    If Err.Number <> 0 Then Exit Sub
-    If row Is Nothing Then Exit Sub
-    If tbl.rows.length > 2 Then tbl.deleteRow row.rowIndex
-End Sub
+  for (i = 0; i < routes.length && i < 12; i++) {
+    var route = routes[i];
+    var found = null;
+    for (var j = 0; j < adapters.length; j++) if (adapters[j].index === route.index) found = adapters[j];
+    if (!found) continue;
+    g.diag.push("[WMI] route metric=" + route.metric + " gw=" + route.gateway + " index=" + route.index +
+      " -> " + (isVirtual(found.desc) ? "متخطي (كارت وهمي)" : "مرشح") + " ip=" + (found.ip || "-"));
+    if (isVirtual(found.desc) || !found.ip || isVirtualIp(found.ip)) continue;
+    g.adapter = found.desc;
+    g.mac = found.mac;
+    g.ip = found.ip;
+    g.gateway = route.gateway;
+    g.metric = String(route.metric);
+    g.source = "WMI";
+    got = true;
+    break;
+  }
+  if (!got) note("WMI", "مالقيتش كارت شبكة حقيقي في المسارات الافتراضية");
+  return got;
+}
 
-Function Pad2(v)
-    Pad2 = Right("0" & CStr(v), 2)
-End Function
+function runCommand(command) {
+  try {
+    var ex = new ActiveXObject("WScript.Shell").Exec(command);
+    var out = ex.StdOut.ReadAll();
+    try { ex.Terminate(); } catch (e) {}
+    return out;
+  } catch (e) {
+    note("تنفيذ " + command, e.message);
+    return "";
+  }
+}
 
-Function Stamp()
-    Dim d
-    d = Now
-    Stamp = Year(d) & Pad2(Month(d)) & Pad2(Day(d)) & "-" & Pad2(Hour(d)) & Pad2(Minute(d))
-End Function
+// route print -4 is a table of numbers, so it reads the same on an Arabic or an English Windows:
+// destination, netmask, gateway, interface address, metric.
+function readFromCommands() {
+  var out = runCommand("cmd /c route print -4");
+  var lines = String(out).split(/\r?\n/);
+  var routes = [], i;
+  for (i = 0; i < lines.length; i++) {
+    var m = lines[i].match(/^\s*0\.0\.0\.0\s+0\.0\.0\.0\s+(\d{1,3}(?:\.\d{1,3}){3})\s+(\d{1,3}(?:\.\d{1,3}){3})\s+(\d+)/);
+    if (m) routes.push({ gateway: m[1], ip: m[2], metric: Number(m[3]) });
+  }
+  if (!routes.length) {
+    note("route print", "مالقيتش مسار افتراضي 0.0.0.0 في مخرج route print");
+    return false;
+  }
+  routes.sort(function (a, b) { return a.metric - b.metric; });
+  var best = null;
+  for (i = 0; i < routes.length; i++) {
+    g.diag.push("[route] default gw=" + routes[i].gateway + " ip=" + routes[i].ip + " metric=" + routes[i].metric +
+      (isVirtualIp(routes[i].ip) ? "  (كارت وهمي، متخطي)" : ""));
+    if (isVirtualIp(routes[i].ip)) continue;
+    best = routes[i];
+    break;
+  }
+  if (!best) {
+    note("route print", "كل المسارات الافتراضية على كروت وهمية");
+    return false;
+  }
+  g.ip = best.ip;
+  g.gateway = best.gateway;
+  g.metric = String(best.metric);
+  g.source = "route + ipconfig";
 
-Function IsoNow()
-    Dim d, bias, sign, hh, mm
-    d = Now
-    bias = 120
-    On Error Resume Next
-    bias = CLng(CreateObject("WScript.Shell").RegRead("HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\TimeZoneInformation\ActiveTimeBias"))
-    If Err.Number <> 0 Then
-        Err.Clear
-        bias = CLng(CreateObject("WScript.Shell").RegRead("HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\TimeZoneInformation\Bias"))
-    End If
-    If Err.Number <> 0 Then bias = 120
-    On Error GoTo 0
-    ' ActiveTimeBias is UTC = local + bias, so the local offset is minus that
-    Dim offset
-    offset = -bias
-    sign = "+"
-    If offset < 0 Then sign = "-" : offset = -offset
-    hh = Int(offset / 60)
-    mm = offset Mod 60
-    IsoNow = Year(d) & "-" & Pad2(Month(d)) & "-" & Pad2(Day(d)) & "T" & Pad2(Hour(d)) & ":" & _
-             Pad2(Minute(d)) & ":" & Pad2(Second(d)) & sign & Pad2(hh) & ":" & Pad2(mm)
-End Function
+  var cfg = readFromIpconfig(best.ip);
+  if (!cfg) {
+    note("ipconfig", "مالقيتش بلوك الكارت اللي عليه العنوان " + best.ip);
+  } else {
+    g.adapter = cfg.title;
+    g.mac = cfg.mac;
+  }
+  if (!g.mac) {
+    g.mac = macFromGetmac(g.adapter);
+    if (g.mac) g.source += " + getmac";
+  }
+  return true;
+}
 
-Sub Save()
-    Dim court, tbl, i, row, name, phone, made, fso, file, lines, path
-    Dim courtSlug, compSlug, empSlug, stampText, folderObj, f, pattern, msgLines, lastPath
-    court = Trim(document.getElementById("entity").value)
-    If Len(court) < 3 Then
-        ShowMsg ("اكتب اسم المحكمة أو الجهة الأول."), False
-        document.getElementById("entity").focus
-        Exit Sub
-    End If
-    If gIp = "" Then
-        ShowMsg ("آي بي الجهاز فاضي — اتأكد إن الجهاز متوصل بالشبكة، أو كلّم المسؤول."), False
-        Exit Sub
-    End If
+// The block that carries that address. An adapter header is a line ending in ":" followed by a
+// line of dashes, which is the same on every Windows language.
+function readFromIpconfig(ip) {
+  var out = runCommand("cmd /c ipconfig /all");
+  var lines = String(out).split(/\r?\n/);
+  var sections = [], cur = null, i;
+  for (i = 0; i < lines.length; i++) {
+    var line = lines[i];
+    if (/^\S.*:\s*$/.test(line)) {
+      cur = { title: trim(line.replace(/:\s*$/, "")), body: "" };
+      sections.push(cur);
+      continue;
+    }
+    if (cur) cur.body += line + "\n";
+  }
+  for (i = 0; i < sections.length; i++) {
+    g.diag.push("[ipconfig] " + sections[i].title + (sections[i].body.indexOf(ip) >= 0 ? "  <== فيه " + ip : ""));
+  }
+  for (i = 0; i < sections.length; i++) {
+    if (sections[i].body.indexOf(ip) >= 0) {
+      var mac = sections[i].body.match(/([0-9A-Fa-f]{2}-){5}[0-9A-Fa-f]{2}/);
+      return { title: sections[i].title, mac: mac ? mac[0].toUpperCase() : "" };
+    }
+  }
+  return null;
+}
 
-    Set tbl = document.getElementById("peopleTable")
-    For i = 1 To tbl.rows.length - 1
-        Set row = tbl.rows(i)
-        name = Trim(row.cells(0).getElementsByTagName("input")(0).value)
-        phone = Trim(row.cells(1).getElementsByTagName("input")(0).value)
-        If Len(name) < 2 Then
-            ShowMsg ("صف " & i & ": اكتب اسم الموظف."), False
-            Exit Sub
-        End If
-        If Len(phone) <> 11 Or Left(phone, 2) <> "01" Then
-            ShowMsg ("صف " & i & ": رقم الواتساب لازم 11 رقم ويبدأ بـ 01."), False
-            Exit Sub
-        End If
-    Next
+function macFromGetmac(adapterName) {
+  var out = runCommand("cmd /c getmac /v /fo csv");
+  var lines = String(out).split(/\r?\n/);
+  var wanted = String(adapterName || "").toLowerCase(), i;
+  var shortName = wanted.match(/adapter\s+(.+)$/);
+  if (shortName) wanted = shortName[1];
+  for (i = 0; i < lines.length; i++) {
+    var mac = lines[i].match(/([0-9A-Fa-f]{2}-){5}[0-9A-Fa-f]{2}/);
+    if (!mac) continue;
+    if (!wanted || lines[i].toLowerCase().indexOf(wanted) >= 0) return mac[0].toUpperCase();
+  }
+  return "";
+}
 
-    Set fso = CreateObject("Scripting.FileSystemObject")
-    Set folderObj = fso.GetFolder(gFolder)
-    Set tbl = document.getElementById("peopleTable")
-    courtSlug = SafeName(court)
-    If courtSlug = "" Then courtSlug = "court"
-    compSlug = SafeName(gComputer)
-    If compSlug = "" Then compSlug = "PC"
-    stampText = Stamp()
-    made = 0
-    msgLines = ""
+function readWindowsFromRegistry() {
+  if (g.windows) return;
+  try {
+    var s = shell();
+    var name = s.RegRead("HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\ProductName");
+    var build = s.RegRead("HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\CurrentBuild");
+    g.windows = trim(name + " " + build);
+  } catch (e) {
+    note("اسم ويندوز من الريجستري", e.message);
+  }
+}
 
-    For i = 1 To tbl.rows.length - 1
-        Set row = tbl.rows(i)
-        name = Trim(row.cells(0).getElementsByTagName("input")(0).value)
-        phone = Trim(row.cells(1).getElementsByTagName("input")(0).value)
-        empSlug = SafeName(name)
-        If empSlug = "" Then empSlug = "employee-" & i
+function readFacts() {
+  g.notes = [];
+  g.diag = [];
+  g.adapter = ""; g.ip = ""; g.gateway = ""; g.mac = ""; g.windows = ""; g.metric = ""; g.source = "";
+  try {
+    g.computer = trim(shell().ExpandEnvironmentStrings("%COMPUTERNAME%"));
+  } catch (e) {
+    note("اسم الكمبيوتر", e.message);
+  }
+  var ok = readFromWmi();
+  if (!ok || !g.ip || !g.gateway || !g.adapter) {
+    if (!ok) g.diag.push("[fallback] WMI مالقاش، بقرا من أوامر ويندوز");
+    var got = readFromCommands();
+    if (!got && !g.ip) {
+      g.diag.push("[fallback] الأوامر كمان مالقيتش");
+    }
+  }
+  readWindowsFromRegistry();
+}
 
-        ' A second run for the same employee on the same machine replaces the earlier file
-        ' instead of leaving a near-duplicate that looks identical.
-        pattern = courtSlug & "__" & compSlug & "__" & empSlug & "__*.txt"
-        ' collect first, delete after: deleting inside a For Each over the folder skips files
-        Dim oldFiles, oldCount
-        oldFiles = ""
-        oldCount = 0
-        On Error Resume Next
-        For Each f In folderObj.Files
-            If LCase(f.Name) Like LCase(pattern) Then
-                oldFiles = oldFiles & f.Name & vbLf
-                oldCount = oldCount + 1
-            End If
-        Next
-        If oldCount > 0 Then
-            Dim oldList, j
-            oldList = Split(oldFiles, vbLf)
-            For j = 0 To UBound(oldList)
-                If Len(oldList(j)) > 0 Then
-                    On Error Resume Next
-                    fso.DeleteFile (gFolder & "\" & oldList(j)), True
-                    Err.Clear
-                End If
-            Next
-        End If
-        On Error GoTo 0
+function fillFacts() {
+  $("fComputer").innerText = g.computer || "—";
+  $("fAdapter").innerText = g.adapter || "—";
+  $("fIp").innerText = g.ip || "—";
+  $("fGateway").innerText = g.gateway || "—";
+  $("fMac").innerText = g.mac || "—";
+  $("fMetric").innerText = g.metric || "—";
+  $("fWindows").innerText = g.windows || "—";
+  $("fSource").innerText = g.source || "مفيش";
 
-        lines = ""
-        lines = lines & "المحكمة = " & court & vbCrLf
-        lines = lines & "الكمبيوتر = " & gComputer & vbCrLf
-        lines = lines & "الموظف = " & name & vbCrLf
-        lines = lines & "الواتساب = " & phone & vbCrLf
-        lines = lines & "آي بي الجهاز = " & gIp & vbCrLf
-        lines = lines & "بوابة الشبكة = " & gGateway & vbCrLf
-        lines = lines & "الكارت = " & gAdapter & vbCrLf
-        lines = lines & "MAC الكارت = " & gMac & vbCrLf
-        lines = lines & "ويندوز = " & gWindows & vbCrLf
-        lines = lines & "وقت القراءة = " & IsoNow() & vbCrLf
-        lines = lines & "نسخة الأداة = 1" & vbCrLf
+  var missing = [];
+  if (!g.ip) missing.push("آي بي الجهاز");
+  if (!g.gateway) missing.push("بوابة الشبكة");
+  if (!g.adapter) missing.push("كارت الشبكة");
+  if (!g.mac) missing.push("MAC الكارت");
+  if (!g.windows) missing.push("ويندوز");
+  g.warnings = missing;
 
-        path = gFolder & "\" & courtSlug & "__" & compSlug & "__" & empSlug & "__" & stampText & ".txt"
-        Set file = fso.CreateTextFile(path, True, True)
-        file.Write lines
-        file.Close
-        made = made + 1
-        lastPath = path
-        msgLines = msgLines & "<div>" & ShowName(fso.GetFileName(path)) & "</div>"
-    Next
+  var box = $("warnBox");
+  if (missing.length === 0) {
+    box.style.display = "none";
+    box.innerHTML = "";
+  } else {
+    box.style.display = "block";
+    box.innerHTML = "<b>بيانات الجهاز ناقصة: " + missing.join(" · ") + "</b><br>" +
+      "ممكن تكمل وتحفظ عادي، وهتتكتب في الملف «غير متاح» بدل القيمة الناقصة. " +
+      "بس الأفضل تضغط «تشخيص» وتبعت الصورة للمسؤول." +
+      (g.notes.length ? "<br><span style=\"font-size:12px\">" + escapeHtml(g.notes.join(" | ")) + "</span>" : "");
+  }
+  $("diagBox").innerHTML = escapeHtml(diagText());
+}
 
-    ShowBig made, msgLines
-    On Error Resume Next
-    CreateObject("WScript.Shell").Run "explorer.exe /select,""" & lastPath & """", 1, False
-    On Error GoTo 0
-End Sub
+function diagText() {
+  var out = [];
+  out.push("source: " + (g.source || "-"));
+  out.push("computer: " + (g.computer || "-"));
+  out.push("adapter: " + (g.adapter || "-"));
+  out.push("ip: " + (g.ip || "-"));
+  out.push("gateway: " + (g.gateway || "-"));
+  out.push("mac: " + (g.mac || "-"));
+  out.push("metric: " + (g.metric || "-"));
+  out.push("windows: " + (g.windows || "-"));
+  out.push("folder: " + (g.folder || "-"));
+  out.push("");
+  for (var i = 0; i < g.diag.length; i++) out.push(g.diag[i]);
+  if (g.notes.length) {
+    out.push("");
+    out.push("errors:");
+    for (i = 0; i < g.notes.length; i++) out.push(" - " + g.notes[i]);
+  }
+  return out.join("\n");
+}
 
-' The name mixes Arabic and Latin, so the browser engine reorders it on screen.
-' Each segment is wrapped in an isolate (plus a left-to-right mark for older engines)
-' so what is displayed matches the real name on disk.
-Function ShowName(n)
-    Dim parts, i, out
-    parts = Split(n, "__")
-    out = ""
-    For i = 0 To UBound(parts)
-        If i > 0 Then out = out & "__"
-        out = out & ChrW(8294) & parts(i) & ChrW(8295) & ChrW(8206)
-    Next
-    ShowName = out
-End Function
+function escapeHtml(v) {
+  return String(v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
 
-Sub ShowBig(count, fileList)
-    Dim box
-    Set box = document.getElementById("msg")
-    box.className = "msg"
-    box.innerHTML = "<div class=""big"" style=""color:#4C5717"">تم إنشاء ملف، أرسله إلى الواتساب على رقم 01550222550</div>" & _
-        "<div class=""big"" style=""color:#8B2500"">كـ «مستند»، مش صورة</div>" & _
-        "<div style=""margin-top:8px"">عدد الملفات: " & count & " — في الفولدر ده:</div>" & _
-        "<div class=""files""><div>" & ShowName(gFolder) & "</div>" & fileList & "</div>" & _
-        "<div style=""margin-top:6px"">فتحت الفولدر وحددت الملف. لو فيه أكتر من ملف، ابعتهم كلهم مرة واحدة على نفس الرقم.</div>"
-End Sub
+// ------------------------------------------------------------------ the form
+function addRow() {
+  var tbl = $("peopleTable");
+  var row = tbl.insertRow(-1);
+  var c1 = row.insertCell(-1), c2 = row.insertCell(-1), c3 = row.insertCell(-1);
+  gRowCount++;
+  c1.innerHTML = '<input type="text" id="pn' + gRowCount + '" maxlength="80" placeholder="الاسم كما هو في العمل">';
+  c2.innerHTML = '<input type="text" class="ltr" id="pp' + gRowCount + '" maxlength="11" placeholder="01xxxxxxxxx">';
+  c3.innerHTML = '<button type="button" class="del" onclick="removeRow(this)">×</button>';
+}
 
-Function SafeName(v)
-    Dim i, c, out, code
-    out = ""
-    For i = 1 To Len(v)
-        c = Mid(v, i, 1)
-        code = AscW(c)
-        If code < 0 Then code = code + 65536
-        If c = " " Or c = "-" Or c = "_" Then
-            out = out & "-"
-        ElseIf c = "\" Or c = "/" Or c = ":" Or c = "*" Or c = "?" Or c = """" Or c = "<" Or c = ">" Or c = "|" Then
-            ' characters Windows does not allow in a file name are dropped
-        ElseIf (code >= 48 And code <= 57) Or (code >= 65 And code <= 90) Or (code >= 97 And code <= 122) Then
-            out = out & c
-        ElseIf code >= 1568 And code <= 1610 Then
-            out = out & c        ' Arabic letters
-        ElseIf code = 1569 Or code = 1570 Or code = 1571 Or code = 1572 Or code = 1573 Or code = 1574 Or code = 1575 Then
-            out = out & c
-        ElseIf code = 1600 Or code = 1601 Or code = 1602 Or code = 1603 Or code = 1604 Or code = 1605 Then
-            out = out & c
-        ElseIf code = 1606 Or code = 1607 Or code = 1608 Or code = 1609 Then
-            out = out & c
-        End If
-    Next
-    Do While InStr(out, "--") > 0
-        out = Replace(out, "--", "-")
-    Loop
-    out = Trim(out)
-    Do While Left(out, 1) = "-"
-        out = Mid(out, 2)
-    Loop
-    Do While Right(out, 1) = "-"
-        out = Left(out, Len(out) - 1)
-    Loop
-    If Len(out) > 40 Then out = Left(out, 40)
-    SafeName = out
-End Function
+function removeRow(btn) {
+  var tbl = $("peopleTable");
+  if (tbl.rows.length > 2) {
+    var row = btn.parentNode.parentNode;
+    tbl.deleteRow(row.rowIndex);
+  }
+}
 
-Sub ShowMsg(text, ok)
-    Dim m
-    Set m = document.getElementById("msg")
-    m.innerText = text
-    If ok Then
-        m.style.color = "#4C5717"
-    Else
-        m.style.color = "#8B2500"
-    End If
-End Sub
+function showMsg(text, ok) {
+  var m = $("msg");
+  m.innerText = text;
+  m.style.color = ok ? "#4C5717" : "#8B2500";
+}
+
+function showError(text) {
+  var m = $("msg");
+  if (!m) return;
+  m.style.color = "#8B2500";
+  m.innerText = text;
+}
+
+function valueOrMissing(v) {
+  return (v === null || v === undefined || trim(v) === "") ? "غير متاح" : v;
+}
+
+function save() {
+  var btn = $("btnSave");
+  btn.disabled = true;
+  btn.innerText = "جارٍ الحفظ…";
+  try {
+    doSave();
+  } catch (e) {
+    showError("حصل خطأ وأنا بحفظ الملف: " + e.message + " (رقم " + (e.number || "?") + "). مفيش ملف اتكتب.");
+  }
+  btn.disabled = false;
+  btn.innerText = "حفظ";
+}
+
+function doSave() {
+  var court = trim($("entity").value);
+  if (court.length < 3) {
+    showMsg("اكتب اسم المحكمة أو الجهة الأول (3 حروف على الأقل).", false);
+    $("entity").focus();
+    return;
+  }
+
+  var tbl = $("peopleTable"), i, row, name, phone;
+  for (i = 1; i < tbl.rows.length; i++) {
+    row = tbl.rows[i];
+    name = trim(row.cells[0].getElementsByTagName("input")[0].value);
+    phone = trim(row.cells[1].getElementsByTagName("input")[0].value);
+    if (name.length < 2) {
+      showMsg("صف " + i + ": اكتب اسم الموظف.", false);
+      return;
+    }
+    if (phone.length !== 11 || phone.substring(0, 2) !== "01") {
+      showMsg("صف " + i + ": رقم الواتساب لازم 11 رقم ويبدأ بـ 01 — المكتوب " + phone.length + " رقم.", false);
+      return;
+    }
+  }
+
+  var folder = g.folder || toolFolder();
+  g.folder = folder;
+  var f, folderObj;
+  try {
+    f = fs();
+    folderObj = f.GetFolder(folder);
+  } catch (e) {
+    showMsg("مش قادر أفتح فولدر الحفظ: " + folder + " (" + e.message + ")", false);
+    return;
+  }
+
+  var courtSlug = safeName(court) || "court";
+  var compSlug = safeName(g.computer) || "PC";
+  var stampText = stamp();
+  var made = 0, msgLines = "", lastPath = "";
+
+  for (i = 1; i < tbl.rows.length; i++) {
+    row = tbl.rows[i];
+    name = trim(row.cells[0].getElementsByTagName("input")[0].value);
+    phone = trim(row.cells[1].getElementsByTagName("input")[0].value);
+    var empSlug = safeName(name) || ("employee-" + i);
+
+    // A second run for the same employee on the same machine replaces the earlier file instead
+    // of leaving a near-duplicate that looks identical.
+    var pattern = (courtSlug + "__" + compSlug + "__" + empSlug + "__").toLowerCase();
+    var old = [], en = new Enumerator(folderObj.Files), file;
+    for (; !en.atEnd(); en.moveNext()) {
+      file = en.item();
+      if (String(file.Name).toLowerCase().indexOf(pattern) === 0 && /\.txt$/i.test(file.Name)) old.push(file.Name);
+    }
+    for (var k = 0; k < old.length; k++) {
+      try { f.DeleteFile(folder + "\\" + old[k], true); } catch (e) { note("حذف ملف قديم", e.message); }
+    }
+
+    var lines =
+      "المحكمة = " + court + "\r\n" +
+      "الكمبيوتر = " + valueOrMissing(g.computer) + "\r\n" +
+      "الموظف = " + name + "\r\n" +
+      "الواتساب = " + phone + "\r\n" +
+      "آي بي الجهاز = " + valueOrMissing(g.ip) + "\r\n" +
+      "بوابة الشبكة = " + valueOrMissing(g.gateway) + "\r\n" +
+      "الكارت = " + valueOrMissing(g.adapter) + "\r\n" +
+      "MAC الكارت = " + valueOrMissing(g.mac) + "\r\n" +
+      "ويندوز = " + valueOrMissing(g.windows) + "\r\n" +
+      "وقت القراءة = " + isoNow() + "\r\n" +
+      "نسخة الأداة = 2\r\n";
+
+    var path = folder + "\\" + courtSlug + "__" + compSlug + "__" + empSlug + "__" + stampText + ".txt";
+    var out = f.CreateTextFile(path, true, true);
+    out.Write(lines);
+    out.Close();
+    made++;
+    lastPath = path;
+    msgLines += "<div>" + showName(f.GetFileName(path)) + "</div>";
+  }
+
+  showBig(made, msgLines);
+  try {
+    shell().Run('explorer.exe /select,"' + lastPath + '"', 1, false);
+  } catch (e) { note("فتح الفولدر", e.message); }
+}
+
+// The name mixes Arabic and Latin, so the engine reorders it on screen. Each segment is wrapped
+// in an isolate so what is shown matches the real name on disk.
+function showName(n) {
+  var parts = String(n).split("__"), out = "", i;
+  for (i = 0; i < parts.length; i++) {
+    if (i > 0) out += "__";
+    out += "\u2066" + parts[i] + "\u2069\u200E";
+  }
+  return out;
+}
+
+function showBig(count, fileList) {
+  var box = $("msg");
+  box.className = "msg";
+  box.innerHTML =
+    '<div class="big" style="color:#4C5717">تم إنشاء ملف، أرسله إلى الواتساب على رقم 01550222550</div>' +
+    '<div class="big" style="color:#8B2500">كـ «مستند»، مش صورة</div>' +
+    (g.warnings && g.warnings.length
+      ? '<div style="color:#8B2500;margin-top:6px">تنبيه: بيانات الجهاز ناقصة (' + escapeHtml(g.warnings.join(" · ")) + ') واتكتبت في الملف «غير متاح».</div>'
+      : '') +
+    '<div style="margin-top:8px">عدد الملفات: ' + count + ' — في الفولدر ده:</div>' +
+    '<div class="files"><div>' + showName(g.folder) + '</div>' + fileList + '</div>' +
+    '<div style="margin-top:6px">فتحت الفولدر وحددت الملف. لو فيه أكتر من ملف، ابعتهم كلهم مرة واحدة على نفس الرقم.</div>';
+}
+
+// ------------------------------------------------------------------ wiring
+var gStarted = false;
+function init() {
+  if (gStarted) return;
+  gStarted = true;
+  try { window.resizeTo(780, 760); } catch (e) {}
+  gRowCount = 0;
+  g.folder = toolFolder();
+  readFacts();
+  fillFacts();
+  try { $("entity").focus(); } catch (e) {}
+}
+
+function retryFacts() {
+  var btn = $("btnRetry");
+  btn.disabled = true;
+  btn.innerText = "بقرا…";
+  try {
+    readFacts();
+    fillFacts();
+  } catch (e) {
+    note("إعادة القراءة", e.message);
+    fillFacts();
+  }
+  btn.disabled = false;
+  btn.innerText = "إعادة قراءة الجهاز";
+}
+
+function toggleDiag() {
+  var box = $("diagBox");
+  box.style.display = (box.style.display === "block") ? "none" : "block";
+}
+
+function wire() {
+  $("btnAdd").onclick = addRow;
+  $("btnSave").onclick = save;
+  $("btnDiag").onclick = toggleDiag;
+  $("btnRetry").onclick = retryFacts;
+  window.onload = init;
+  if (document.readyState === "complete") init();
+}
+
+wire();
 </script>
 </body>
 </html>

@@ -62,6 +62,9 @@ final class ToolFile {
             if (at <= 0) continue;
             String key = normaliseKey(text.substring(0, at));
             String value = text.substring(at + 1).trim();
+            // The tool writes «غير متاح» where it could not read a value; that is an empty field,
+            // not a value to show in the table or the sheet.
+            if (value.equals("غير متاح") || value.equals("-") || value.equals("—")) value = "";
             if (key.isEmpty() || value.isEmpty()) continue;
 
             if (isNameKey(key)) {

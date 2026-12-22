@@ -1,13 +1,13 @@
 """Static check of the offline page before it goes out.
 
-The page is VBScript inside an HTA. Nothing here can run VBScript, so this reads the file the way
-the engine would and reports what would blow up on Windows:
+The page runs inside mshta, which cannot be started here, so this reads it the way the engine would
+and reports what would break on Windows:
 
-  1. every identifier the script calls that is neither defined in the file, a Dim'd variable nor a
-     VBScript built-in
-  2. any inline on...="..." handler (those are parsed as JScript and cannot see the VBScript)
-  3. the JScript block must parse as JavaScript
-  4. Sub/Function/If/For/Do blocks must balance
+  1. no VBScript left anywhere (the page is JScript only, so an inline handler and the code it
+     calls are the same language)
+  2. every script block parses as JavaScript (node --check)
+  3. every function called in the page is either defined in the page or a browser built-in
+  4. every inline on...="..." handler names a function the page defines
 """
 import re
 import subprocess
@@ -17,102 +17,81 @@ import tempfile
 PATH = sys.argv[1] if len(sys.argv) > 1 else 'سجّل-بياناتك.hta'
 
 BUILTINS = set('''
-abs array asc ascw atn cbool cbyte ccur cdate cdbl chr chrb chrw cint clng cos createobject csng
-cstr date dateadd datediff datepart dateserial datevalue day escape exp filter fix formatcurrency
-formatdatetime formatnumber formatpercent getobject getref hex hour inputbox instr instrrev int
-isarray isdate isempty isnull isnumeric isobject join lbound lcase left len loadpicture log ltrim
-mid minute month monthname msgbox now oct randomize redim replace rgb right rnd round rtrim second
-setlocale sgn sin space split sqr strcomp string strreverse tan time timer timeserial timevalue
-trim ubound ucase unescape vartype weekday weekdayname year
-'''.split())
-
-KEYWORDS = set('''
-and byref byval call case class const dim do each else elseif empty end eqv erase event exit false
-for function get global gosub goto if imp in is let loop me mod new next not nothing null on option
-or paramarray preserve private property public raiseevent redim rem resume select set step stop sub
-then to true until wend while with xor err
+Array Boolean Date Error JSON Math Number Object RegExp String
+ActiveXObject GetObject Enumerator VBArray
+alert confirm decodeURI decodeURIComponent encodeURI encodeURIComponent escape unescape eval
+isFinite isNaN parseFloat parseInt
+document window navigator location
+setTimeout clearTimeout setInterval clearInterval
 '''.split())
 
 src = open(PATH, encoding='utf-8-sig').read()
-blocks = re.findall(r'<script[^>]*language="(\w+)"[^>]*>(.*?)</script>', src, re.S | re.I)
-print('script blocks: %s' % [l.lower() for l, _ in blocks])
-
-vb = '\n'.join(b for l, b in blocks if l.lower() == 'vbscript')
-js = '\n'.join(b for l, b in blocks if l.lower() in ('jscript', 'javascript'))
-html = re.sub(r'<script[^>]*>.*?</script>', '', src, flags=re.S | re.I)
-
 problems = []
 
-# ---- 1. identifiers
-defined = set(m.lower() for m in re.findall(r'^\s*(?:Sub|Function)\s+([A-Za-z_]\w*)', vb, re.M | re.I))
-dims = set()
-for m in re.findall(r'^\s*Dim\s+([^\n]+)', vb, re.M | re.I):
-    for name in m.split(','):
-        name = name.strip().split('(')[0].strip()
-        if re.match(r'^[A-Za-z_]\w*$', name):
-            dims.add(name.lower())
-print('defined subs/functions: %d, dim\'d names: %d' % (len(defined), len(dims)))
-
-clean = []
-for line in vb.split('\n'):
-    line = re.sub(r"'(?![^\"]*\")[^\n]*$", '', line)
-    line = re.sub(r'"(?:[^"]|"")*"', '""', line)
-    clean.append(line)
-code = '\n'.join(clean)
-
-calls = set()
-for m in re.finditer(r'(?<![\w.])([A-Za-z_]\w*)\s*\(', code):
-    calls.add(m.group(1).lower())
-for line in code.split('\n'):
-    m = re.match(r'\s*([A-Za-z_]\w*)\s+[^=]', line)
-    if m:
-        calls.add(m.group(1).lower())
-
-unknown = sorted(c for c in calls
-                 if c not in defined and c not in BUILTINS and c not in KEYWORDS and c not in dims)
-if unknown:
-    problems.append('undefined identifiers in VBScript: %s' % ', '.join(unknown))
+# ---- 1. no VBScript
+if re.search(r'language\s*=\s*"VBScript"', src, re.I):
+    problems.append('VBScript block still in the page')
 else:
-    print('VBScript identifiers: all defined, dim\'d or built-in')
+    print('VBScript: none')
 
-# ---- 2. inline handlers
-inline = re.findall(r'\bon(load|click|change|submit|focus|blur|keyup|keydown|mouseover)\s*=\s*"([^"]*)"', html, re.I)
-if inline:
-    problems.append('inline handlers left (they run as JScript): %s' % inline)
-else:
-    print('inline handlers: none')
+blocks = re.findall(r'<script[^>]*>(.*?)</script>', src, re.S | re.I)
+print('script blocks: %d' % len(blocks))
 
-# ---- 3. the JScript block must parse
-if js.strip():
+# ---- 2. each block parses
+for i, body in enumerate(blocks):
     with tempfile.NamedTemporaryFile('w', suffix='.js', delete=False, encoding='utf-8') as f:
-        f.write(js)
+        f.write(body)
         tmp = f.name
     r = subprocess.run(['node', '--check', tmp], capture_output=True, text=True)
     if r.returncode != 0:
-        problems.append('JScript does not parse: %s' % r.stderr.strip()[:400])
-    else:
-        print('JScript block: parses')
+        problems.append('block %d does not parse: %s' % (i, r.stderr.strip().splitlines()[-1][:200]))
+if not any('does not parse' in p for p in problems):
+    print('all blocks parse')
 
-# ---- 4. block balance, counted at line starts only
-pairs = [
-    (r'^\s*Sub\s+\w+', r'^\s*End Sub'),
-    (r'^\s*Function\s+\w+', r'^\s*End Function'),
-    (r'^\s*For\b', r'^\s*Next\b'),
-    (r'^\s*Do\b', r'^\s*Loop\b'),
-    (r'^\s*With\b', r'^\s*End With'),
-    (r'^\s*If\b.*\bThen\s*$', r'^\s*End If'),
-    (r'^\s*While\b', r'^\s*Wend'),
-]
-for open_re, close_re in pairs:
-    o = len(re.findall(open_re, code, re.M | re.I))
-    c = len(re.findall(close_re, code, re.M | re.I))
-    if o != c:
-        problems.append('%s vs %s: %d vs %d' % (open_re, close_re, o, c))
-print('block balance: %s' % ('checked' if not any(' vs ' in p for p in problems) else 'MISMATCH'))
+code = '\n'.join(blocks)
+
+# ---- 3. called names
+defined = set(re.findall(r'function\s+([A-Za-z_$][\w$]*)\s*\(', code))
+defined |= set(re.findall(r'var\s+([A-Za-z_$][\w$]*)\s*=\s*function', code))
+defined |= set(re.findall(r'([A-Za-z_$][\w$]*)\s*:\s*function', code))
+declared = set(re.findall(r'\bvar\s+([A-Za-z_$][\w$]*)', code))
+
+clean = []
+for line in code.split('\n'):
+    line = re.sub(r'//[^\n]*$', '', line)
+    line = re.sub(r'"(?:[^"\\]|\\.)*"', '""', line)
+    line = re.sub(r"'(?:[^'\\]|\\.)*'", "''", line)
+    clean.append(line)
+code_clean = '\n'.join(clean)
+
+called = set()
+for m in re.finditer(r'(?<![\w.$])([A-Za-z_$][\w$]*)\s*\(', code_clean):
+    called.add(m.group(1))
+
+unknown = sorted(c for c in called
+                 if c not in defined and c not in BUILTINS and c not in declared
+                 and c not in ('if', 'for', 'while', 'switch', 'catch', 'function', 'return', 'typeof', 'new'))
+if unknown:
+    problems.append('called but never defined: %s' % ', '.join(unknown))
+else:
+    print('called names: all defined or built-in (%d functions defined)' % len(defined))
+
+# ---- 4. inline handlers
+html = re.sub(r'<script[^>]*>.*?</script>', '', src, flags=re.S | re.I)
+bad = []
+for m in re.finditer(r'\bon(load|click|change|submit|focus|blur|keyup|keydown)\s*=\s*"([^"]*)"', html, re.I):
+    body = m.group(2).strip()
+    fn = re.match(r'([A-Za-z_$][\w$]*)\s*\(', body)
+    if not fn or fn.group(1) not in defined:
+        bad.append(body)
+if bad:
+    problems.append('inline handlers calling something undefined: %s' % bad)
+else:
+    print('inline handlers: every one calls a defined function')
 
 if problems:
     print('\nPROBLEMS')
     for p in problems:
         print(' - ' + p)
     sys.exit(1)
-print('\nOK: no undefined identifiers, no inline handlers, blocks balanced')
+print('\nOK')

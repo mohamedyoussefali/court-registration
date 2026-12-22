@@ -46,7 +46,7 @@ import java.util.zip.ZipOutputStream;
  */
 public final class App {
 
-    static final String VERSION = "1.6.7";
+    static final String VERSION = "1.6.9";
 
     private static Db db;
     private static NetInfo net;
