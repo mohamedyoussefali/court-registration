@@ -4,11 +4,13 @@ import io.javalin.Javalin;
 import io.javalin.http.Context;
 import io.javalin.http.UploadedFile;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.NetworkInterface;
+import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -21,10 +23,14 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Deque;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 
 /**
  * Single-page court registration.
@@ -40,11 +46,13 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public final class App {
 
-    static final String VERSION = "1.6.6";
+    static final String VERSION = "1.6.7";
 
     private static Db db;
     private static NetInfo net;
     private static CourtSeed courtSeed;
+    /** The files the courts sent, kept so the admin can download them again. */
+    private static ToolStore toolStore;
     /** The data folder, kept so the admin "re-read the court file" action can go back to disk. */
     private static Path dataDir;
     private static boolean trustProxy;
@@ -93,6 +101,7 @@ public final class App {
         Path dbFile = dataDir.resolve("court-registration.db");
         db = new Db(dbFile);
         net = new NetInfo();
+        toolStore = new ToolStore(dataDir);
 
         CourtSeed seed = CourtSeed.load(dataDir);
         courtSeed = seed;
@@ -120,6 +129,8 @@ public final class App {
         app.get("/api/records.csv", App::recordsCsv);
         app.post("/admin/import", App::adminImport);
         app.get("/admin/export-imported", App::adminExportImported);
+        app.get("/admin/tool-file/{id}", App::adminToolFile);
+        app.get("/admin/tool-files.zip", App::adminToolFilesZip);
 
         app.get("/admin", App::adminPage);
         app.post("/admin/login", App::adminLogin);
@@ -608,7 +619,7 @@ public final class App {
         int pages = Math.max(1, (int) Math.ceil(filtered / (double) size));
         int pageNo = Math.min(Math.max(1, intOrNull(ctx.queryParam("page"), 1)), pages);
         List<Map<String, Object>> rows = db.search(nameKey, phone, courtId, size, (pageNo - 1) * size);
-        html(ctx, AdminView.page(year, rows, db.courtsWithStatus(), db.summary(), db.releasedIps(),
+        html(ctx, AdminView.page(year, rows, db.courtsWithStatus(), db.toolFiles(), db.summary(), db.releasedIps(),
                 db.updateMode(), gatewayOverride(), net.serverDefaultGateway(),
                 q == null ? "" : q, phone == null ? "" : phone, courtId,
                 filtered, total, pageNo, size, trimOrNull(ctx.queryParam("msg"))));
@@ -643,6 +654,9 @@ public final class App {
      * The files that came back from the court PCs on WhatsApp. One file carries one machine and one
      * or more employees, so it can add several registrations at once. A court or entity that is not
      * in the list yet is created: the system serves more than courts.csv knows about.
+     *
+     * The file itself is kept as well as the rows read out of it, so the admin can see what the
+     * employee actually sent and download the whole batch instead of only the table.
      */
     private static void adminImport(Context ctx) {
         if (!isAdmin(ctx)) {
@@ -653,81 +667,111 @@ public final class App {
         int added = 0;
         int rejected = 0;
         int duplicate = 0;
+        String receivedAt = OffsetDateTime.now().toString();
         List<UploadedFile> files = ctx.uploadedFiles("files");
         for (UploadedFile file : files) {
             byte[] bytes;
             try {
                 bytes = file.content().readAllBytes();
             } catch (IOException e) {
-                Map<String, Object> row = outcome(file.filename(), "", "", "", "rejected",
-                        "مقدرتش أقرا الملف: " + e.getMessage());
-                outcomes.add(row);
+                outcomes.add(outcome(file.filename(), "", "", "", "rejected",
+                        "مقدرتش أقرا الملف: " + e.getMessage()));
                 rejected++;
                 continue;
             }
-            ToolFile parsed = ToolFile.parse(file.filename(), bytes);
-            if (!parsed.error.isEmpty()) {
-                outcomes.add(outcome(file.filename(), parsed.court, "", "", "rejected", parsed.error));
-                rejected++;
-                continue;
-            }
-            long courtId;
+            if (bytes.length == 0) continue;   // the empty picker that rides along in the same form
+            String name = ToolStore.safeName(file.filename());
+            String stored = "";
             try {
-                courtId = db.ensureCourt(parsed.court);
-            } catch (RuntimeException e) {
-                outcomes.add(outcome(file.filename(), parsed.court, "", "", "rejected",
-                        "مقدرتش أضيف المحكمة: " + e.getMessage()));
-                rejected++;
-                continue;
+                stored = toolStore.save(name, bytes);
+            } catch (IOException | RuntimeException e) {
+                stored = "";
+                System.err.println("[import] could not keep the file " + name + ": " + e);
             }
-            for (ToolFile.Person person : parsed.people) {
-                Map<String, Object> row = outcome(file.filename(), parsed.court, person.name, person.phone, "", "");
-                if (!person.error.isEmpty()) {
-                    row.put("status", "rejected");
-                    row.put("reason", person.error);
-                    rejected++;
-                    outcomes.add(row);
-                    continue;
-                }
-                String key = parsed.importKey(person);
-                if (db.importKeyExists(key)) {
-                    row.put("status", "duplicate");
-                    row.put("reason", "الملف ده اتضاف قبل كده.");
-                    duplicate++;
-                    outcomes.add(row);
-                    continue;
-                }
-                Map<String, Object> sameName = db.registrationByNameKey(Validation.nameKey(person.name));
-                if (sameName != null) {
-                    row.put("status", "rejected");
-                    row.put("reason", "الاسم مسجّل بالفعل في «" + sameName.get("court_name") + "».");
-                    rejected++;
-                    outcomes.add(row);
-                    continue;
-                }
-                Map<String, Object> samePhone = db.registrationByPhone(person.phone);
-                if (samePhone != null) {
-                    row.put("status", "rejected");
-                    row.put("reason", "الرقم مسجّل بالفعل باسم «" + samePhone.get("employee_name") + "».");
-                    rejected++;
-                    outcomes.add(row);
-                    continue;
-                }
+
+            int fileAdded = 0;
+            int fileRejected = 0;
+            int fileDuplicate = 0;
+            ToolFile parsed = ToolFile.parse(name, bytes);
+            if (!parsed.error.isEmpty()) {
+                outcomes.add(outcome(name, parsed.court, "", "", "rejected", parsed.error));
+                fileRejected++;
+            } else {
+                long courtId = -1L;
+                boolean courtReady = true;
                 try {
-                    db.insertImported(courtId, parsed.court, person.name.trim(),
-                            Validation.nameKey(person.name), person.phone,
-                            emptyToNull(parsed.gateway), emptyToNull(parsed.deviceIp),
-                            emptyToNull(parsed.mac), emptyToNull(parsed.adapter), parsed.taken, key);
-                    row.put("status", "added");
-                    row.put("reason", "");
-                    added++;
-                } catch (SQLException e) {
-                    row.put("status", "rejected");
-                    row.put("reason", "قاعدة البيانات رفضت السطر: " + e.getMessage());
-                    rejected++;
+                    courtId = db.ensureCourt(parsed.court);
+                } catch (RuntimeException e) {
+                    outcomes.add(outcome(name, parsed.court, "", "", "rejected",
+                            "مقدرتش أضيف المحكمة: " + e.getMessage()));
+                    fileRejected++;
+                    courtReady = false;
                 }
-                outcomes.add(row);
+                if (courtReady) {
+                    for (ToolFile.Person person : parsed.people) {
+                        Map<String, Object> row = outcome(name, parsed.court, person.name, person.phone, "", "");
+                        if (!person.error.isEmpty()) {
+                            row.put("status", "rejected");
+                            row.put("reason", person.error);
+                            fileRejected++;
+                            outcomes.add(row);
+                            continue;
+                        }
+                        String key = parsed.importKey(person);
+                        if (db.importKeyExists(key)) {
+                            row.put("status", "duplicate");
+                            row.put("reason", "الملف ده اتضاف قبل كده.");
+                            fileDuplicate++;
+                            outcomes.add(row);
+                            continue;
+                        }
+                        Map<String, Object> sameName = db.registrationByNameKey(Validation.nameKey(person.name));
+                        if (sameName != null) {
+                            row.put("status", "rejected");
+                            row.put("reason", "الاسم مسجّل بالفعل في «" + sameName.get("court_name") + "».");
+                            fileRejected++;
+                            outcomes.add(row);
+                            continue;
+                        }
+                        Map<String, Object> samePhone = db.registrationByPhone(person.phone);
+                        if (samePhone != null) {
+                            row.put("status", "rejected");
+                            row.put("reason", "الرقم مسجّل بالفعل باسم «" + samePhone.get("employee_name") + "».");
+                            fileRejected++;
+                            outcomes.add(row);
+                            continue;
+                        }
+                        try {
+                            db.insertImported(courtId, parsed.court, person.name.trim(),
+                                    Validation.nameKey(person.name), person.phone,
+                                    emptyToNull(parsed.gateway), emptyToNull(parsed.deviceIp),
+                                    emptyToNull(parsed.mac), emptyToNull(parsed.adapter),
+                                    emptyToNull(parsed.computer), emptyToNull(parsed.windows),
+                                    name, parsed.taken, receivedAt, key);
+                            row.put("status", "added");
+                            row.put("reason", "");
+                            fileAdded++;
+                        } catch (SQLException e) {
+                            row.put("status", "rejected");
+                            row.put("reason", "قاعدة البيانات رفضت السطر: " + e.getMessage());
+                            fileRejected++;
+                        }
+                        outcomes.add(row);
+                    }
+                }
             }
+
+            if (!stored.isEmpty()) {
+                try {
+                    db.insertToolFile(name, stored, bytes.length, ToolStore.sha256(bytes),
+                            receivedAt, fileAdded, fileRejected, fileDuplicate);
+                } catch (SQLException e) {
+                    System.err.println("[import] could not record the file " + name + ": " + e.getMessage());
+                }
+            }
+            added += fileAdded;
+            rejected += fileRejected;
+            duplicate += fileDuplicate;
         }
         System.out.println("[import] files=" + files.size() + "  added=" + added
                 + "  rejected=" + rejected + "  duplicate=" + duplicate);
@@ -753,8 +797,9 @@ public final class App {
             return;
         }
         List<Map<String, Object>> rows = db.importedRows();
-        List<String> headers = List.of("م", "المحكمة / الجهة", "اسم الموظف", "رقم الواتساب",
-                "آي بي الجهاز", "بوابة الشبكة", "MAC الكارت", "كارت الشبكة", "وقت التسجيل", "المصدر");
+        List<String> headers = List.of("م", "المحكمة / الجهة", "اسم الموظف", "رقم الواتساب", "اسم الكمبيوتر",
+                "آي بي الجهاز", "بوابة الشبكة", "MAC الكارت", "كارت الشبكة", "ويندوز",
+                "وقت القراءة", "المصدر", "اسم الملف اللي وصل", "تاريخ الاستيراد");
         List<String[]> data = new ArrayList<>();
         int n = 0;
         for (Map<String, Object> r : rows) {
@@ -764,19 +809,108 @@ public final class App {
                     str(r.get("court_name")),
                     str(r.get("employee_name")),
                     str(r.get("phone")),
+                    str(r.get("computer")),
                     str(r.get("device_ip")),
                     str(r.get("router_gateway")),
                     str(r.get("device_mac")),
                     str(r.get("adapter")),
+                    str(r.get("windows")),
                     AdminView.prettyWhen(str(r.get("created_at"))),
-                    "أداة أوفلاين"
+                    "أداة أوفلاين",
+                    str(r.get("source_file")),
+                    AdminView.prettyWhen(str(r.get("imported_at")))
             });
         }
-        byte[] book = Xlsx.build("المستورد", headers, data, new int[]{6, 26, 26, 16, 17, 17, 20, 22, 20, 14});
+        byte[] book = Xlsx.build("المستورد", headers, data,
+                new int[]{6, 26, 26, 16, 18, 17, 17, 20, 22, 24, 20, 14, 46, 20});
         String stamp = OffsetDateTime.now().toLocalDate().toString();
         ctx.contentType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
         ctx.header("Content-Disposition", "attachment; filename=\"court-registration-imported-" + stamp + ".xlsx\"");
         ctx.result(book);
+    }
+
+    /** One file a court sent, exactly as it arrived. */
+    private static void adminToolFile(Context ctx) {
+        if (!isAdmin(ctx)) {
+            ctx.redirect("/admin");
+            return;
+        }
+        long id;
+        try {
+            id = Long.parseLong(ctx.pathParam("id"));
+        } catch (NumberFormatException e) {
+            ctx.status(404).result("مش موجود");
+            return;
+        }
+        Map<String, Object> row = db.toolFile(id);
+        if (row == null) {
+            ctx.status(404).result("مش موجود");
+            return;
+        }
+        byte[] bytes;
+        try {
+            bytes = toolStore.read(String.valueOf(row.get("stored_name")));
+        } catch (IOException e) {
+            ctx.status(404).result("الملف نفسه مش موجود على السيرفر");
+            return;
+        }
+        String name = String.valueOf(row.get("file_name"));
+        ctx.contentType("text/plain; charset=utf-8");
+        ctx.header("Content-Disposition", "attachment; filename=\"tool-file-" + id + ".txt\"; filename*=UTF-8''"
+                + urlEncode(name));
+        ctx.result(bytes);
+    }
+
+    /** Every file a court sent, in one zip the admin can keep. */
+    private static void adminToolFilesZip(Context ctx) {
+        if (!isAdmin(ctx)) {
+            ctx.redirect("/admin");
+            return;
+        }
+        List<Map<String, Object>> rows = db.toolFiles();
+        if (rows.isEmpty()) {
+            ctx.redirect("/admin?msg=no_tool_files");
+            return;
+        }
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        Set<String> used = new HashSet<>();
+        try (ZipOutputStream zip = new ZipOutputStream(out)) {
+            for (Map<String, Object> row : rows) {
+                byte[] bytes;
+                try {
+                    bytes = toolStore.read(String.valueOf(row.get("stored_name")));
+                } catch (IOException e) {
+                    continue;
+                }
+                String entry = String.valueOf(row.get("file_name"));
+                String unique = entry;
+                int n = 2;
+                while (!used.add(unique)) {
+                    int dot = entry.lastIndexOf('.');
+                    unique = dot > 0 ? entry.substring(0, dot) + " (" + n + ")" + entry.substring(dot)
+                            : entry + " (" + n + ")";
+                    n++;
+                }
+                zip.putNextEntry(new ZipEntry(unique));
+                zip.write(bytes);
+                zip.closeEntry();
+            }
+        } catch (IOException e) {
+            ctx.status(500).result("مقدرتش أجهّز الملف المضغوط");
+            return;
+        }
+        String stamp = OffsetDateTime.now().toLocalDate().toString();
+        ctx.contentType("application/zip");
+        ctx.header("Content-Disposition", "attachment; filename=\"tool-files-" + stamp + ".zip\"");
+        ctx.result(out.toByteArray());
+    }
+
+    private static String urlEncode(String value) {
+        try {
+            return URLEncoder.encode(value == null ? "" : value, "UTF-8").replace("+", "%20");
+        } catch (Exception e) {
+            return "file.txt";
+        }
     }
 
     private static void adminExport(Context ctx) {

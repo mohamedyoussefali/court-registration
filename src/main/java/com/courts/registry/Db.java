@@ -177,7 +177,9 @@ public final class Db implements AutoCloseable {
             new Migration(6, "registrations.device_token: the per-browser token that identifies a device",
                     Db::m006DeviceToken),
             new Migration(7, "registrations from the offline tool: mac, adapter, source, import key",
-                    Db::m007OfflineTool));
+                    Db::m007OfflineTool),
+            new Migration(8, "tool files kept for the admin, and the machine facts on the row",
+                    Db::m008ToolFiles));
 
     /** The schema this build expects. */
     public static int schemaVersion() {
@@ -249,6 +251,30 @@ public final class Db implements AutoCloseable {
         addColumnIfMissing(conn, "registrations", "import_key", "TEXT");
         try (Statement st = conn.createStatement()) {
             st.execute("CREATE INDEX IF NOT EXISTS idx_registrations_import_key ON registrations(import_key)");
+        }
+    }
+
+    /**
+     * The file the employee sent, kept so the admin can see and download it, and the machine facts
+     * the offline file carries that the row could not hold before: the computer name and Windows.
+     */
+    private static void m008ToolFiles(Connection conn) throws SQLException {
+        addColumnIfMissing(conn, "registrations", "computer", "TEXT");
+        addColumnIfMissing(conn, "registrations", "windows", "TEXT");
+        addColumnIfMissing(conn, "registrations", "source_file", "TEXT");
+        addColumnIfMissing(conn, "registrations", "imported_at", "TEXT");
+        try (Statement st = conn.createStatement()) {
+            st.execute("CREATE TABLE IF NOT EXISTS tool_files ("
+                    + "id INTEGER PRIMARY KEY AUTOINCREMENT,"
+                    + "file_name TEXT NOT NULL,"
+                    + "stored_name TEXT NOT NULL,"
+                    + "byte_size INTEGER NOT NULL DEFAULT 0,"
+                    + "sha256 TEXT,"
+                    + "received_at TEXT NOT NULL,"
+                    + "added INTEGER NOT NULL DEFAULT 0,"
+                    + "rejected INTEGER NOT NULL DEFAULT 0,"
+                    + "duplicate INTEGER NOT NULL DEFAULT 0)");
+            st.execute("CREATE INDEX IF NOT EXISTS idx_tool_files_received ON tool_files(received_at)");
         }
     }
 
@@ -1153,13 +1179,16 @@ public final class Db implements AutoCloseable {
      */
     public Map<String, Object> insertImported(long courtId, String courtName, String employeeName,
                                               String nameKey, String phone, String gateway, String deviceIp,
-                                              String mac, String adapter, String createdAt, String importKey)
+                                              String mac, String adapter, String computer, String windows,
+                                              String sourceFile, String createdAt, String importedAt,
+                                              String importKey)
             throws SQLException {
         synchronized (lock) {
             try (PreparedStatement ps = conn.prepareStatement(
                     "INSERT INTO registrations (court_id, court_name, employee_name, name_key, phone,"
-                            + " router_gateway, device_ip, created_at, device_mac, adapter, source, import_key)"
-                            + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'offline', ?)",
+                            + " router_gateway, device_ip, created_at, device_mac, adapter, computer, windows,"
+                            + " source_file, imported_at, source, import_key)"
+                            + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'offline', ?)",
                     Statement.RETURN_GENERATED_KEYS)) {
                 ps.setLong(1, courtId);
                 ps.setString(2, courtName);
@@ -1171,7 +1200,11 @@ public final class Db implements AutoCloseable {
                 ps.setString(8, createdAt);
                 ps.setString(9, mac);
                 ps.setString(10, adapter);
-                ps.setString(11, importKey);
+                ps.setString(11, computer);
+                ps.setString(12, windows);
+                ps.setString(13, sourceFile);
+                ps.setString(14, importedAt);
+                ps.setString(15, importKey);
                 ps.executeUpdate();
                 long id;
                 try (ResultSet keys = ps.getGeneratedKeys()) {
@@ -1186,7 +1219,11 @@ public final class Db implements AutoCloseable {
                 row.put("device_ip", deviceIp);
                 row.put("device_mac", mac);
                 row.put("adapter", adapter);
+                row.put("computer", computer);
+                row.put("windows", windows);
+                row.put("source_file", sourceFile);
                 row.put("created_at", createdAt);
+                row.put("imported_at", importedAt);
                 return row;
             } catch (SQLException e) {
                 throw e;
@@ -1240,6 +1277,72 @@ public final class Db implements AutoCloseable {
                 throw new IllegalStateException("could not read the import key", e);
             }
         }
+    }
+
+    /** One uploaded file from a court, with what it added. */
+    public long insertToolFile(String fileName, String storedName, int byteSize, String sha256,
+                               String receivedAt, int added, int rejected, int duplicate)
+            throws SQLException {
+        synchronized (lock) {
+            try (PreparedStatement ps = conn.prepareStatement(
+                    "INSERT INTO tool_files (file_name, stored_name, byte_size, sha256, received_at,"
+                            + " added, rejected, duplicate) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    Statement.RETURN_GENERATED_KEYS)) {
+                ps.setString(1, fileName);
+                ps.setString(2, storedName);
+                ps.setInt(3, byteSize);
+                ps.setString(4, sha256);
+                ps.setString(5, receivedAt);
+                ps.setInt(6, added);
+                ps.setInt(7, rejected);
+                ps.setInt(8, duplicate);
+                ps.executeUpdate();
+                try (ResultSet keys = ps.getGeneratedKeys()) {
+                    return keys.next() ? keys.getLong(1) : -1L;
+                }
+            }
+        }
+    }
+
+    /** Every file the courts sent, newest first. */
+    public List<Map<String, Object>> toolFiles() {
+        synchronized (lock) {
+            List<Map<String, Object>> out = new ArrayList<>();
+            try (Statement st = conn.createStatement();
+                 ResultSet rs = st.executeQuery("SELECT * FROM tool_files ORDER BY id DESC")) {
+                while (rs.next()) out.add(toolFileRow(rs));
+            } catch (SQLException e) {
+                throw new IllegalStateException("could not read the tool files", e);
+            }
+            return out;
+        }
+    }
+
+    public Map<String, Object> toolFile(long id) {
+        synchronized (lock) {
+            try (PreparedStatement ps = conn.prepareStatement("SELECT * FROM tool_files WHERE id = ?")) {
+                ps.setLong(1, id);
+                try (ResultSet rs = ps.executeQuery()) {
+                    return rs.next() ? toolFileRow(rs) : null;
+                }
+            } catch (SQLException e) {
+                throw new IllegalStateException("could not read the tool file", e);
+            }
+        }
+    }
+
+    private static Map<String, Object> toolFileRow(ResultSet rs) throws SQLException {
+        Map<String, Object> row = new LinkedHashMap<>();
+        row.put("id", rs.getLong("id"));
+        row.put("file_name", rs.getString("file_name"));
+        row.put("stored_name", rs.getString("stored_name"));
+        row.put("byte_size", rs.getLong("byte_size"));
+        row.put("sha256", rs.getString("sha256"));
+        row.put("received_at", rs.getString("received_at"));
+        row.put("added", rs.getInt("added"));
+        row.put("rejected", rs.getInt("rejected"));
+        row.put("duplicate", rs.getInt("duplicate"));
+        return row;
     }
 
     /** Everything that came from the offline tool, oldest first. */
@@ -1408,6 +1511,10 @@ public final class Db implements AutoCloseable {
         row.put("device_token", rs.getString("device_token"));
         row.put("device_mac", rs.getString("device_mac"));
         row.put("adapter", rs.getString("adapter"));
+        row.put("computer", rs.getString("computer"));
+        row.put("windows", rs.getString("windows"));
+        row.put("source_file", rs.getString("source_file"));
+        row.put("imported_at", rs.getString("imported_at"));
         row.put("source", rs.getString("source"));
         row.put("created_at", rs.getString("created_at"));
         return row;

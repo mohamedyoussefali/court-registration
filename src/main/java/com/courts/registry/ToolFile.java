@@ -52,7 +52,7 @@ final class ToolFile {
 
     static ToolFile parse(String fileName, byte[] bytes) {
         ToolFile out = new ToolFile();
-        out.fileName = fileName == null ? "" : fileName;
+        out.fileName = ToolStore.safeName(fileName);
 
         Person current = null;
         for (String line : decode(bytes).split("\\R")) {
@@ -90,6 +90,15 @@ final class ToolFile {
             else if (key.equals("ويندوز") || key.equals("windows")) out.windows = value;
             else if (key.startsWith("وقت") || key.equals("taken") || key.equals("time")) out.taken = value;
             else if (key.startsWith("نسخه") || key.equals("toolversion") || key.equals("version")) out.toolVersion = value;
+        }
+
+        // The tool names the file after what it holds, so a name that survived an edit still
+        // carries the entity and the machine even if a line of the file was cut.
+        String base = ToolStore.safeName(out.fileName).replaceAll("(?i)\\.txt$", "");
+        String[] parts = base.split("__");
+        if (parts.length >= 4) {
+            if (out.court.isEmpty() && !parts[0].trim().isEmpty()) out.court = parts[0].trim().replace('-', ' ');
+            if (out.computer.isEmpty() && !parts[1].trim().isEmpty()) out.computer = parts[1].trim();
         }
 
         if (out.court.isEmpty()) out.error = "الملف مش فيه اسم المحكمة أو الجهة.";

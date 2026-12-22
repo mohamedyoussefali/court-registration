@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="utf-8">
@@ -219,12 +219,49 @@ Function IsVirtual(desc)
        Or InStr(d, "zerotier") > 0 Or InStr(d, "vpn") > 0 Then IsVirtual = True
 End Function
 
+' Where the result file goes.
+' Started from the .cmd, the page itself sits in a temp folder, so the folder the employee
+' double-clicked arrives in COURT_OUT. Run as a plain .hta it is the folder holding the .hta.
 Function ToolFolder()
-    Dim p
+    Dim p, outFolder, shell
+    On Error Resume Next
+    Set shell = CreateObject("WScript.Shell")
+    outFolder = shell.Environment("PROCESS")("COURT_OUT")
+    If Err.Number = 0 Then
+        If Len(outFolder) > 0 Then
+            If CreateObject("Scripting.FileSystemObject").FolderExists(outFolder) Then
+                ToolFolder = outFolder
+                Exit Function
+            End If
+        End If
+    End If
+    Err.Clear
+    On Error GoTo 0
     p = Unescape(document.location.pathname)
     p = Replace(p, "/", "\")
     If Left(p, 1) = "\" Then p = Mid(p, 2)
-    ToolFolder = CreateObject("Scripting.FileSystemObject").GetParentFolderName(p)
+    outFolder = CreateObject("Scripting.FileSystemObject").GetParentFolderName(p)
+    ' Opened from inside a zip, Windows runs the file from a temp folder: the result would be
+    ' lost there, so it goes to the Desktop instead, and the message shows the real folder.
+    If IsTempFolder(outFolder) Then
+        On Error Resume Next
+        Dim desk
+        desk = CreateObject("WScript.Shell").SpecialFolders("Desktop")
+        If Err.Number = 0 Then
+            If Len(desk) > 0 Then outFolder = desk
+        End If
+        Err.Clear
+        On Error GoTo 0
+    End If
+    ToolFolder = outFolder
+End Function
+
+Function IsTempFolder(folder)
+    Dim low
+    low = LCase(folder & "")
+    IsTempFolder = (InStr(low, "\appdata\local\temp") > 0) _
+        Or (InStr(low, "\temp\") > 0) _
+        Or (Right(low, 5) = "\temp")
 End Function
 
 ' ------------------------------------------------------------------ the form
@@ -388,8 +425,8 @@ Sub ShowBig(count, fileList)
     box.className = "msg"
     box.innerHTML = "<div class=""big"" style=""color:#4C5717"">تم إنشاء ملف، أرسله إلى الواتساب على رقم 01550222550</div>" & _
         "<div class=""big"" style=""color:#8B2500"">كـ «مستند»، مش صورة</div>" & _
-        "<div style=""margin-top:8px"">عدد الملفات: " & count & " — في نفس فولدر الأداة:</div>" & _
-        "<div class=""files"">" & fileList & "</div>" & _
+        "<div style=""margin-top:8px"">عدد الملفات: " & count & " — في الفولدر ده:</div>" & _
+        "<div class=""files""><div>" & ShowName(gFolder) & "</div>" & fileList & "</div>" & _
         "<div style=""margin-top:6px"">فتحت الفولدر وحددت الملف. لو فيه أكتر من ملف، ابعتهم كلهم مرة واحدة على نفس الرقم.</div>"
 End Sub
 

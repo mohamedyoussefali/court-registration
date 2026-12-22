@@ -55,6 +55,7 @@ final class AdminView {
     static String page(int year,
                        List<Map<String, Object>> rows,
                        List<Map<String, Object>> courts,
+                       List<Map<String, Object>> toolFiles,
                        Map<String, Object> summary,
                        Set<String> releasedIps,
                        boolean updateMode,
@@ -250,6 +251,7 @@ final class AdminView {
             if (Boolean.TRUE.equals(c.get("hidden"))) hidden++;
         }
         sb.append(importBlock());
+        sb.append(toolFilesBlock(toolFiles));
         sb.append("<section class=\"courts-block\">")
           .append("<h2 class=\"courts-title\">إدارة المحاكم")
           .append("<span class=\"courts-counts\">مفتوحة ").append(open)
@@ -403,6 +405,7 @@ final class AdminView {
                 case "court_renamed": text = "تم تعديل اسم المحكمة. التسجيلات القديمة بتحتفظ بالاسم القديم."; ok = true; break;
                 case "court_deleted": text = "تم حذف المحكمة من القائمة."; ok = true; break;
                 case "deleted": text = "تم حذف التسجيل."; ok = true; break;
+                case "no_tool_files": text = "لسه مفيش ملفات من الأداة وصلت، فمفيش حاجة تتحمل."; ok = false; break;
                 case "updated": text = "تم حفظ التعديل."; ok = true; break;
                 case "device_released": text = "تم فتح الجهاز: يقدر يسجّل منه تاني، والحجب بيرجع بعد ما يسجّل."; ok = true; break;
                 case "update_mode_on": text = "وضع التحديث اتفتح: الأجهزة اللي سجّلت هتشوف الفورم متعبّي ببياناتها."; ok = true; break;
@@ -756,19 +759,112 @@ final class AdminView {
     /** The box where the files that came back from the courts are dropped in. */
     static String importBlock() {
         StringBuilder sb = new StringBuilder();
-        sb.append("<section class=\"import-block\">")
+        sb.append("<section class=\"import-block\" id=\"import\">")
           .append("<h2 class=\"courts-title\">استيراد ملفات الأداة (الأوفلاين)</h2>")
           .append("<p class=\"courts-note\">الملفات اللي بتبعتها المحاكم على واتساب. اختار كل الملفات مرة واحدة، ")
-          .append("والبرنامج يضيفها تسجيلات ويقول كل ملف اتحفظ ولا اترفض وليه. نفس الملف لو وصل مرتين بيتحسب مرة واحدة. ")
+          .append("أو اختار الفولدر كله، أو اسحبهم بالماوس على المربع تحت. البرنامج يضيفهم تسجيلات ويقول كل ملف ")
+          .append("اتحفظ ولا اترفض وليه. نفس الملف لو وصل مرتين بيتحسب مرة واحدة. ")
           .append("لو الجهة مش في قائمة المحاكم، البرنامج بيضيفها لوحده.</p>")
-          .append("<form method=\"post\" action=\"/admin/import\" enctype=\"multipart/form-data\" class=\"import-form\">")
-          .append("<input class=\"input\" type=\"file\" name=\"files\" multiple accept=\".txt,text/plain\" required>")
-          .append("<button class=\"btn\" type=\"submit\">استيراد الملفات</button>")
+          .append("<form method=\"post\" action=\"/admin/import\" enctype=\"multipart/form-data\" ")
+          .append("class=\"import-form\" style=\"display:block\">")
+          .append("<div id=\"dropZone\" style=\"width:100%;box-sizing:border-box;border:2px dashed #E6DCC4;border-radius:10px;padding:18px;text-align:center;")
+          .append("background:#FBF9F2;cursor:pointer;color:#4C5717;font-size:14px\">")
+          .append("اسحب ملفات الواتساب (أو الفولدر) هنا، أو اضغط هنا للاختيار")
+          .append("<div id=\"dropHint\" style=\"font-size:12px;color:#7a7466;margin-top:6px\">ملفات .txt اللي الأداة بتعملها</div>")
+          .append("</div>")
+          .append("<div style=\"display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px\">")
+          .append("<label class=\"btn ghost small\" style=\"cursor:pointer;margin:0\">اختار ملفات")
+          .append("<input id=\"fileInput\" type=\"file\" name=\"files\" multiple accept=\".txt,text/plain\" style=\"display:none\">")
+          .append("</label>")
+          .append("<label class=\"btn ghost small\" style=\"cursor:pointer;margin:0\">اختار فولدر كامل")
+          .append("<input id=\"dirInput\" type=\"file\" name=\"files\" webkitdirectory directory multiple style=\"display:none\">")
+          .append("</label>")
+          .append("<button class=\"btn small\" type=\"submit\" style=\"padding:11px 26px;font-size:14px\">استيراد الملفات</button>")
+          .append("</div>")
           .append("</form>")
           .append("<form method=\"get\" action=\"/admin/export-imported\" class=\"import-form\">")
-          .append("<button class=\"btn ghost\" type=\"submit\">تصدير كل المستورد إلى Excel</button>")
+          .append("<button class=\"btn ghost\" type=\"submit\">تصدير كل المستورد إلى Excel (شيت واحد)</button>")
           .append("</form>")
+          .append(importDropScript())
           .append("</section>\n");
+        return sb.toString();
+    }
+
+    /**
+     * Drag and drop: the admin can pull a whole WhatsApp folder onto the box instead of picking
+     * files one by one. The dropped .txt files are put into the form's own input, so the ordinary
+     * submit button still sends them and nothing is imported by accident.
+     */
+    private static String importDropScript() {
+        return "<script>\n(function(){\n"
+                + "  var zone=document.getElementById('dropZone'),input=document.getElementById('fileInput'),"
+                + "hint=document.getElementById('dropHint');\n"
+                + "  if(!zone||!input) return;\n"
+                + "  zone.addEventListener('click',function(){input.click();});\n"
+                + "  ['dragenter','dragover'].forEach(function(t){zone.addEventListener(t,function(e){"
+                + "e.preventDefault();zone.style.background='#F2EDDD';});});\n"
+                + "  ['dragleave','drop'].forEach(function(t){zone.addEventListener(t,function(e){"
+                + "e.preventDefault();zone.style.background='#FBF9F2';});});\n"
+                + "  function walk(entry,out){return new Promise(function(res){\n"
+                + "    if(!entry) return res();\n"
+                + "    if(entry.isFile){entry.file(function(f){out.push(f);res();},function(){res();});return;}\n"
+                + "    if(entry.isDirectory){var reader=entry.createReader(),all=[];(function more(){"
+                + "reader.readEntries(function(list){if(!list.length){"
+                + "Promise.all(all.map(function(e){return walk(e,out);})).then(function(){res();});"
+                + "}else{all=all.concat([].slice.call(list));more();}},function(){res();});})();return;}\n"
+                + "    res();});}\n"
+                + "  zone.addEventListener('drop',function(e){\n"
+                + "    var dt=e.dataTransfer,items=dt.items,files=[];\n"
+                + "    function done(){\n"
+                + "      var txt=files.filter(function(f){return /[.]txt$/i.test(f.name);});\n"
+                + "      var box=new DataTransfer();\n"
+                + "      txt.forEach(function(f){box.items.add(f);});\n"
+                + "      input.files=box.files;\n"
+                + "      hint.textContent=txt.length?('اتحدد '+txt.length+' ملف .txt — دوس «استيراد الملفات»'):'مفيش ملفات .txt في اللي سحبته';\n"
+                + "    }\n"
+                + "    if(items&&items.length&&items[0].webkitGetAsEntry){\n"
+                + "      var entries=[];for(var i=0;i<items.length;i++){var en=items[i].webkitGetAsEntry();if(en)entries.push(en);}\n"
+                + "      Promise.all(entries.map(function(en){return walk(en,files);})).then(done);\n"
+                + "    }else{for(var k=0;k<dt.files.length;k++)files.push(dt.files[k]);done();}\n"
+                + "  });\n"
+                + "})();\n</script>\n";
+    }
+
+    /** The files that actually arrived, so the admin can read one or download the whole batch. */
+    static String toolFilesBlock(List<Map<String, Object>> files) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("<section class=\"courts-block\" id=\"tool-files\">")
+          .append("<h2 class=\"courts-title\">ملفات الأداة اللي وصلت")
+          .append("<span class=\"courts-counts\">").append(files.size()).append(" ملف</span></h2>\n");
+        if (files.isEmpty()) {
+            sb.append("<p class=\"courts-note\">لسه مفيش ملفات. أول ما تستورد ملفات من الأداة، هتلاقيها هنا: ")
+              .append("تقدر تفتح أي ملف زي ما وصل بالظبط، أو تنزّلهم كلهم في ملف مضغوط واحد.</p>\n</section>\n");
+            return sb.toString();
+        }
+        sb.append("<p class=\"courts-note\">كل ملف وصل من المحاكم محفوظ زي ما هو وبنفس الاسم. ")
+          .append("«تنزيل» بيفتح الملف نفسه، و«تحميل كل الملفات» بينزّلهم كلهم في zip واحد.</p>\n")
+          .append("<div class=\"court-tools\"><form method=\"get\" action=\"/admin/tool-files.zip\">")
+          .append("<button class=\"btn small\" type=\"submit\">تحميل كل الملفات (zip)</button></form></div>\n")
+          .append("<div class=\"table-wrap\"><table class=\"grid\"><thead><tr>")
+          .append("<th>م</th><th>الملف</th><th>وقت الوصول</th><th>الحجم</th>")
+          .append("<th>اتضاف</th><th>مرفوض</th><th>مكرر</th><th>تنزيل</th>")
+          .append("</tr></thead><tbody>\n");
+        for (Map<String, Object> f : files) {
+            long id = f.get("id") instanceof Number ? ((Number) f.get("id")).longValue() : 0L;
+            long size = f.get("byte_size") instanceof Number ? ((Number) f.get("byte_size")).longValue() : 0L;
+            sb.append("<tr>")
+              .append("<td class=\"num\">").append(id).append("</td>")
+              .append("<td class=\"mono\" style=\"word-break:break-all;direction:ltr;text-align:left\">")
+              .append(esc(str(f.get("file_name")))).append("</td>")
+              .append("<td class=\"mono when\">").append(esc(prettyWhen(str(f.get("received_at"))))).append("</td>")
+              .append("<td class=\"num\">").append(size).append("</td>")
+              .append("<td class=\"num\">").append(str(f.get("added"))).append("</td>")
+              .append("<td class=\"num\">").append(str(f.get("rejected"))).append("</td>")
+              .append("<td class=\"num\">").append(str(f.get("duplicate"))).append("</td>")
+              .append("<td><a class=\"mini\" href=\"/admin/tool-file/").append(id).append("\">تنزيل</a></td>")
+              .append("</tr>\n");
+        }
+        sb.append("</tbody></table></div>\n</section>\n");
         return sb.toString();
     }
 
@@ -798,6 +894,7 @@ final class AdminView {
         }
         sb.append("</tbody></table></div>\n");
         sb.append("<div class=\"modal-actions\"><a class=\"btn\" href=\"/admin\">رجوع للوحة الإدارة</a>")
+          .append("<a class=\"btn ghost\" href=\"/admin#tool-files\">الملفات اللي وصلت</a>")
           .append("<a class=\"btn ghost\" href=\"/admin/export-imported\">تصدير المستورد إلى Excel</a></div>\n");
         sb.append("</section>\n");
         sb.append(footer(year));
