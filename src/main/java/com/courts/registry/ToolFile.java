@@ -3,7 +3,11 @@ package com.courts.registry;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.List;
+
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
 
 /**
  * One file produced by the offline tool that runs on a court PC.
@@ -36,7 +40,17 @@ final class ToolFile {
         int index = 1;
     }
 
+    /**
+     * The key the tool signs with. It ships inside the tool as well, so this catches an edited
+     * value, not somebody who goes looking for the key.
+     */
+    private static final String SIGN_KEY_HEX = "055a3fb2850071004b7e69aab291aa0314af068bd1e0cd68fa8b65f06755ee1a";
+
     String fileName = "";
+    /** True when the file carried a signature, and false for the files of the older tool. */
+    boolean signed = false;
+    /** True when the signature did not match: the file was edited after the tool wrote it. */
+    boolean tampered = false;
     String court = "";
     String computer = "";
     String deviceIp = "";
@@ -54,8 +68,32 @@ final class ToolFile {
         ToolFile out = new ToolFile();
         out.fileName = ToolStore.safeName(fileName);
 
+        String body = decode(bytes);
+        String firstLine = firstLine(body);
+        if (firstLine != null && firstLine.startsWith("سجل-")) {
+            String encoded = taggedLine(body, "B:");
+            String signature = taggedLine(body, "T:");
+            if (encoded == null || signature == null) {
+                out.error = "الملف ناقص: مش لاقي البيانات أو التوقيع جواه.";
+                return out;
+            }
+            out.signed = true;
+            if (!hmacHex(encoded).equalsIgnoreCase(signature)) {
+                out.tampered = true;
+                out.error = "الملف اتعدّل — التوقيع مش مطابق.";
+                return out;
+            }
+            try {
+                body = new String(Base64.getDecoder().decode(encoded), StandardCharsets.UTF_8);
+            } catch (RuntimeException e) {
+                out.error = "الملف اتعدّل — البيانات جواه مش صالحة.";
+                out.tampered = true;
+                return out;
+            }
+        }
+
         Person current = null;
-        for (String line : decode(bytes).split("\\R")) {
+        for (String line : body.split("\\R")) {
             String text = line.trim();
             if (text.isEmpty() || text.startsWith("#")) continue;
             int at = text.indexOf('=');
@@ -95,14 +133,14 @@ final class ToolFile {
             else if (key.startsWith("نسخه") || key.equals("toolversion") || key.equals("version")) out.toolVersion = value;
         }
 
-        // The tool names the file after what it holds, so a name that survived an edit still
-        // carries the entity and the machine even if a line of the file was cut.
-        String base = ToolStore.safeName(out.fileName).replaceAll("(?i)\\.txt$", "");
+        // The tool names the file after the entity alone, so the file name is the last resort for
+        // the entity when the line that carries it was cut. Older files carried
+        // entity__computer__employee__time, so the computer can still come from those.
+        String base = ToolStore.safeName(out.fileName).replaceAll("(?i)\\.txt$", "")
+                .replaceAll("\\s*\\(\\d+\\)$", "").trim();
         String[] parts = base.split("__");
-        if (parts.length >= 4) {
-            if (out.court.isEmpty() && !parts[0].trim().isEmpty()) out.court = parts[0].trim().replace('-', ' ');
-            if (out.computer.isEmpty() && !parts[1].trim().isEmpty()) out.computer = parts[1].trim();
-        }
+        if (out.court.isEmpty() && !base.isEmpty()) out.court = parts[0].trim().replace('-', ' ');
+        if (out.computer.isEmpty() && parts.length >= 4 && !parts[1].trim().isEmpty()) out.computer = parts[1].trim();
 
         if (out.court.isEmpty()) out.error = "الملف مش فيه اسم المحكمة أو الجهة.";
         else if (out.people.isEmpty()) out.error = "الملف مش فيه أي موظف.";
@@ -128,6 +166,42 @@ final class ToolFile {
         } catch (Exception e) {
             return Integer.toHexString(seed.hashCode());
         }
+    }
+
+    private static String firstLine(String text) {
+        for (String line : text.split("\\R")) {
+            if (!line.trim().isEmpty()) return line.trim();
+        }
+        return null;
+    }
+
+    private static String taggedLine(String text, String tag) {
+        for (String line : text.split("\\R")) {
+            String trimmed = line.trim();
+            if (trimmed.startsWith(tag)) return trimmed.substring(tag.length()).trim();
+        }
+        return null;
+    }
+
+    /** The signature this build expects for that exact base64 text. */
+    static String hmacHex(String text) {
+        try {
+            Mac mac = Mac.getInstance("HmacSHA256");
+            mac.init(new SecretKeySpec(hexBytes(SIGN_KEY_HEX), "HmacSHA256"));
+            StringBuilder sb = new StringBuilder();
+            for (byte b : mac.doFinal(text.getBytes(StandardCharsets.UTF_8))) sb.append(String.format("%02x", b));
+            return sb.toString();
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    private static byte[] hexBytes(String hex) {
+        byte[] out = new byte[hex.length() / 2];
+        for (int i = 0; i < out.length; i++) {
+            out[i] = (byte) Integer.parseInt(hex.substring(i * 2, i * 2 + 2), 16);
+        }
+        return out;
     }
 
     private static boolean isNameKey(String key) {

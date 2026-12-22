@@ -846,7 +846,7 @@ final class AdminView {
           .append("<div class=\"court-tools\"><form method=\"get\" action=\"/admin/tool-files.zip\">")
           .append("<button class=\"btn small\" type=\"submit\">تحميل كل الملفات (zip)</button></form></div>\n")
           .append("<div class=\"table-wrap\"><table class=\"grid\"><thead><tr>")
-          .append("<th>م</th><th>الملف</th><th>وقت الوصول</th><th>الحجم</th>")
+          .append("<th>م</th><th>الملف</th><th>وقت الوصول</th><th>الحجم</th><th>التوقيع</th>")
           .append("<th>اتضاف</th><th>مرفوض</th><th>مكرر</th><th>تنزيل</th>")
           .append("</tr></thead><tbody>\n");
         for (Map<String, Object> f : files) {
@@ -858,6 +858,7 @@ final class AdminView {
               .append(esc(str(f.get("file_name")))).append("</td>")
               .append("<td class=\"mono when\">").append(esc(prettyWhen(str(f.get("received_at"))))).append("</td>")
               .append("<td class=\"num\">").append(size).append("</td>")
+              .append("<td>").append(signatureBadge(str(f.get("signature")))).append("</td>")
               .append("<td class=\"num\">").append(str(f.get("added"))).append("</td>")
               .append("<td class=\"num\">").append(str(f.get("rejected"))).append("</td>")
               .append("<td class=\"num\">").append(str(f.get("duplicate"))).append("</td>")
@@ -882,7 +883,9 @@ final class AdminView {
           .append("</tr></thead><tbody>");
         for (Map<String, Object> row : outcomes) {
             String status = str(row.get("status"));
-            String label = "added".equals(status) ? "اتضاف" : ("duplicate".equals(status) ? "مكرر" : "مرفوض");
+            String label = "added".equals(status) ? "اتضاف"
+                    : ("duplicate".equals(status) ? "مكرر"
+                    : ("tampered".equals(status) ? "<b style=\"color:#8B2500\">متعدّل</b>" : "مرفوض"));
             sb.append("<tr>")
               .append("<td class=\"mono\">").append(esc(str(row.get("file")))).append("</td>")
               .append("<td>").append(esc(str(row.get("court")))).append("</td>")
@@ -900,6 +903,16 @@ final class AdminView {
         sb.append(footer(year));
         sb.append("</main>\n</body>\n</html>\n");
         return sb.toString();
+    }
+
+    /** What the signature of one arrived file said. */
+    private static String signatureBadge(String state) {
+        if ("ok".equals(state)) return "<span class=\"pill on\">موقّع</span>";
+        if ("tampered".equals(state)) {
+            return "<span class=\"pill off\" style=\"background:#FDF3F1;color:#8B2500;border-color:#E4B4A8\">"
+                    + "اتعدّل</span>";
+        }
+        return "<span class=\"pill off\" title=\"ملف من نسخة قديمة من الأداة، مفيش توقيع\">بدون توقيع</span>";
     }
 
     // ------------------------------------------------------------------ utils

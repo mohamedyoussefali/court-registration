@@ -46,7 +46,7 @@ import java.util.zip.ZipOutputStream;
  */
 public final class App {
 
-    static final String VERSION = "1.6.9";
+    static final String VERSION = "1.7.0";
 
     private static Db db;
     private static NetInfo net;
@@ -693,7 +693,10 @@ public final class App {
             int fileRejected = 0;
             int fileDuplicate = 0;
             ToolFile parsed = ToolFile.parse(name, bytes);
-            if (!parsed.error.isEmpty()) {
+            if (parsed.tampered) {
+                outcomes.add(outcome(name, parsed.court, "", "", "tampered", parsed.error));
+                fileRejected++;
+            } else if (!parsed.error.isEmpty()) {
                 outcomes.add(outcome(name, parsed.court, "", "", "rejected", parsed.error));
                 fileRejected++;
             } else {
@@ -764,7 +767,7 @@ public final class App {
             if (!stored.isEmpty()) {
                 try {
                     db.insertToolFile(name, stored, bytes.length, ToolStore.sha256(bytes),
-                            receivedAt, fileAdded, fileRejected, fileDuplicate);
+                            receivedAt, fileAdded, fileRejected, fileDuplicate, signatureState(parsed));
                 } catch (SQLException e) {
                     System.err.println("[import] could not record the file " + name + ": " + e.getMessage());
                 }
@@ -776,6 +779,12 @@ public final class App {
         System.out.println("[import] files=" + files.size() + "  added=" + added
                 + "  rejected=" + rejected + "  duplicate=" + duplicate);
         html(ctx, AdminView.importResult(Year.now().getValue(), outcomes, added, rejected, duplicate));
+    }
+
+    /** How the file's signature stood: good, missing (the older tool), or edited. */
+    private static String signatureState(ToolFile parsed) {
+        if (parsed.tampered) return "tampered";
+        return parsed.signed ? "ok" : "unsigned";
     }
 
     private static Map<String, Object> outcome(String file, String court, String employee, String phone,

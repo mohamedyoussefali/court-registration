@@ -179,7 +179,8 @@ public final class Db implements AutoCloseable {
             new Migration(7, "registrations from the offline tool: mac, adapter, source, import key",
                     Db::m007OfflineTool),
             new Migration(8, "tool files kept for the admin, and the machine facts on the row",
-                    Db::m008ToolFiles));
+                    Db::m008ToolFiles),
+            new Migration(9, "tool_files.signature: signed, unsigned or edited", Db::m009ToolSignature));
 
     /** The schema this build expects. */
     public static int schemaVersion() {
@@ -276,6 +277,11 @@ public final class Db implements AutoCloseable {
                     + "duplicate INTEGER NOT NULL DEFAULT 0)");
             st.execute("CREATE INDEX IF NOT EXISTS idx_tool_files_received ON tool_files(received_at)");
         }
+    }
+
+    /** Whether the file carried a good signature, an old unsigned one, or a broken one. */
+    private static void m009ToolSignature(Connection conn) throws SQLException {
+        addColumnIfMissing(conn, "tool_files", "signature", "TEXT");
     }
 
     /**
@@ -1281,12 +1287,12 @@ public final class Db implements AutoCloseable {
 
     /** One uploaded file from a court, with what it added. */
     public long insertToolFile(String fileName, String storedName, int byteSize, String sha256,
-                               String receivedAt, int added, int rejected, int duplicate)
+                               String receivedAt, int added, int rejected, int duplicate, String signature)
             throws SQLException {
         synchronized (lock) {
             try (PreparedStatement ps = conn.prepareStatement(
                     "INSERT INTO tool_files (file_name, stored_name, byte_size, sha256, received_at,"
-                            + " added, rejected, duplicate) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                            + " added, rejected, duplicate, signature) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     Statement.RETURN_GENERATED_KEYS)) {
                 ps.setString(1, fileName);
                 ps.setString(2, storedName);
@@ -1296,6 +1302,7 @@ public final class Db implements AutoCloseable {
                 ps.setInt(6, added);
                 ps.setInt(7, rejected);
                 ps.setInt(8, duplicate);
+                ps.setString(9, signature);
                 ps.executeUpdate();
                 try (ResultSet keys = ps.getGeneratedKeys()) {
                     return keys.next() ? keys.getLong(1) : -1L;
@@ -1342,6 +1349,7 @@ public final class Db implements AutoCloseable {
         row.put("added", rs.getInt("added"));
         row.put("rejected", rs.getInt("rejected"));
         row.put("duplicate", rs.getInt("duplicate"));
+        row.put("signature", rs.getString("signature"));
         return row;
     }
 

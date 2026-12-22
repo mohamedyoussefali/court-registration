@@ -140,6 +140,16 @@ function isoNow() {
     sign + pad2(Math.floor(off / 60)) + ":" + pad2(off % 60);
 }
 
+// The file is named after the entity only, so it has to read like the entity: spaces kept,
+// only the characters Windows refuses replaced, nothing else added.
+function courtFileName(v) {
+  var out = trim(v).replace(/[\\\/:*?"<>|]/g, "-");
+  out = out.replace(/\s*-\s*/g, "-").replace(/\s+/g, " ");
+  out = out.replace(/-+/g, "-").replace(/^[-\s]+/, "").replace(/[-\s]+$/, "");
+  if (out.length > 80) out = trim(out.substring(0, 80));
+  return out || "court";
+}
+
 // A file name Windows accepts, keeping Arabic letters and Latin/digits.
 function safeName(v) {
   var out = "", i, c, code;
@@ -491,6 +501,177 @@ function escapeHtml(v) {
   return String(v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
+// ------------------------------------------------------------------ signing
+// The file the employee sends is base64, and it carries an HMAC-SHA256 over that base64
+// with a key that is also in the server. Editing a value breaks the signature, and the
+// server shows the file in red instead of importing it. The key is inside the tool, so
+// this stops casual edits, not someone who goes looking for the key.
+var SIGN_KEY_HEX = "055a3fb2850071004b7e69aab291aa0314af068bd1e0cd68fa8b65f06755ee1a";
+
+// SHA-256 + HMAC + base64 in plain JavaScript (the page runs in mshta, which has no crypto API).
+// Kept in its own file so it can be tested in Node against the standard test vectors.
+
+function utf8Bytes(s) {
+  var out = [], i, c, c2, cp;
+  for (i = 0; i < s.length; i++) {
+    c = s.charCodeAt(i);
+    if (c < 0x80) {
+      out.push(c);
+    } else if (c < 0x800) {
+      out.push(0xC0 | (c >> 6), 0x80 | (c & 63));
+    } else if (c >= 0xD800 && c <= 0xDBFF && i + 1 < s.length) {
+      c2 = s.charCodeAt(i + 1);
+      cp = 0x10000 + ((c - 0xD800) << 10) + (c2 - 0xDC00);
+      out.push(0xF0 | (cp >> 18), 0x80 | ((cp >> 12) & 63), 0x80 | ((cp >> 6) & 63), 0x80 | (cp & 63));
+      i++;
+    } else {
+      out.push(0xE0 | (c >> 12), 0x80 | ((c >> 6) & 63), 0x80 | (c & 63));
+    }
+  }
+  return out;
+}
+
+var SHA_K = [
+  0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+  0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+  0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+  0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+  0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+  0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+  0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+  0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2
+];
+
+function sha256(bytes) {
+  var H = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
+  var len = bytes.length;
+  var total = len + 1 + 8;
+  var blocks = Math.ceil(total / 64);
+  var padded = blocks * 64;
+  var m = new Array(padded), i, j;
+
+  for (i = 0; i < padded; i++) m[i] = i < len ? bytes[i] & 255 : 0;
+  m[len] = 0x80;
+  var bits = len * 8;
+  for (i = 0; i < 8; i++) m[padded - 1 - i] = Math.floor(bits / Math.pow(2, 8 * i)) & 255;
+
+  var w = new Array(64), a, b, c, d, e, f, g, h, t1, t2, s0, s1;
+  for (j = 0; j < blocks; j++) {
+    for (i = 0; i < 16; i++) {
+      w[i] = (m[j * 64 + i * 4] << 24) | (m[j * 64 + i * 4 + 1] << 16) | (m[j * 64 + i * 4 + 2] << 8) | m[j * 64 + i * 4 + 3];
+    }
+    for (i = 16; i < 64; i++) {
+      var x = w[i - 15], y = w[i - 2];
+      s0 = ((x >>> 7) | (x << 25)) ^ ((x >>> 18) | (x << 14)) ^ (x >>> 3);
+      s1 = ((y >>> 17) | (y << 15)) ^ ((y >>> 19) | (y << 13)) ^ (y >>> 10);
+      w[i] = (w[i - 16] + s0 + w[i - 7] + s1) | 0;
+    }
+    a = H[0]; b = H[1]; c = H[2]; d = H[3]; e = H[4]; f = H[5]; g = H[6]; h = H[7];
+    for (i = 0; i < 64; i++) {
+      s1 = ((e >>> 6) | (e << 26)) ^ ((e >>> 11) | (e << 21)) ^ ((e >>> 25) | (e << 7));
+      var ch = (e & f) ^ (~e & g);
+      t1 = (h + s1 + ch + SHA_K[i] + w[i]) | 0;
+      s0 = ((a >>> 2) | (a << 30)) ^ ((a >>> 13) | (a << 19)) ^ ((a >>> 22) | (a << 10));
+      var maj = (a & b) ^ (a & c) ^ (b & c);
+      t2 = (s0 + maj) | 0;
+      h = g; g = f; f = e; e = (d + t1) | 0;
+      d = c; c = b; b = a; a = (t1 + t2) | 0;
+    }
+    H[0] = (H[0] + a) | 0; H[1] = (H[1] + b) | 0; H[2] = (H[2] + c) | 0; H[3] = (H[3] + d) | 0;
+    H[4] = (H[4] + e) | 0; H[5] = (H[5] + f) | 0; H[6] = (H[6] + g) | 0; H[7] = (H[7] + h) | 0;
+  }
+
+  var out = [];
+  for (i = 0; i < 8; i++) {
+    out.push((H[i] >>> 24) & 255, (H[i] >>> 16) & 255, (H[i] >>> 8) & 255, H[i] & 255);
+  }
+  return out;
+}
+
+function hmacSha256(keyBytes, msgBytes) {
+  var block = 64, i;
+  var key = keyBytes.slice(0);
+  if (key.length > block) key = sha256(key);
+  while (key.length < block) key.push(0);
+  var inner = [], outer = [];
+  for (i = 0; i < block; i++) {
+    inner.push(key[i] ^ 0x36);
+    outer.push(key[i] ^ 0x5c);
+  }
+  var innerHash = sha256(inner.concat(msgBytes));
+  return sha256(outer.concat(innerHash));
+}
+
+function hexOf(bytes) {
+  var out = "", i, v;
+  for (i = 0; i < bytes.length; i++) {
+    v = bytes[i] & 255;
+    out += (v < 16 ? "0" : "") + v.toString(16);
+  }
+  return out;
+}
+
+function bytesFromHex(hex) {
+  var out = [], i;
+  for (i = 0; i + 1 < hex.length; i += 2) out.push(parseInt(hex.substring(i, i + 2), 16));
+  return out;
+}
+
+var B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+function b64encode(bytes) {
+  var out = "", i, b0, b1, b2;
+  for (i = 0; i < bytes.length; i += 3) {
+    b0 = bytes[i];
+    b1 = i + 1 < bytes.length ? bytes[i + 1] : 0;
+    b2 = i + 2 < bytes.length ? bytes[i + 2] : 0;
+    out += B64.charAt(b0 >> 2);
+    out += B64.charAt(((b0 & 3) << 4) | (b1 >> 4));
+    out += i + 1 < bytes.length ? B64.charAt(((b1 & 15) << 2) | (b2 >> 6)) : "=";
+    out += i + 2 < bytes.length ? B64.charAt(b2 & 63) : "=";
+  }
+  return out;
+}
+
+function b64decode(text) {
+  var clean = String(text).replace(/[^A-Za-z0-9+/=]/g, ""), out = [], i, n, c0, c1, c2, c3;
+  for (i = 0; i < clean.length; i += 4) {
+    c0 = B64.indexOf(clean.charAt(i));
+    c1 = B64.indexOf(clean.charAt(i + 1));
+    c2 = B64.indexOf(clean.charAt(i + 2));
+    c3 = B64.indexOf(clean.charAt(i + 3));
+    if (c0 < 0 || c1 < 0) break;
+    out.push((c0 << 2) | (c1 >> 4));
+    if (c2 >= 0 && clean.charAt(i + 2) !== "=") out.push(((c1 & 15) << 4) | (c2 >> 2));
+    if (c3 >= 0 && clean.charAt(i + 3) !== "=") out.push(((c2 & 3) << 6) | c3);
+  }
+  return out;
+}
+
+function utf8String(bytes) {
+  var out = "", i = 0, c, c2;
+  while (i < bytes.length) {
+    c = bytes[i++];
+    if (c < 0x80) out += String.fromCharCode(c);
+    else if (c < 0xE0) out += String.fromCharCode(((c & 31) << 6) | (bytes[i++] & 63));
+    else if (c < 0xF0) {
+      c2 = ((c & 15) << 12) | ((bytes[i++] & 63) << 6) | (bytes[i++] & 63);
+      out += String.fromCharCode(c2);
+    } else {
+      c2 = ((c & 7) << 18) | ((bytes[i++] & 63) << 12) | ((bytes[i++] & 63) << 6) | (bytes[i++] & 63);
+      c2 -= 0x10000;
+      out += String.fromCharCode(0xD800 + (c2 >> 10), 0xDC00 + (c2 & 1023));
+    }
+  }
+  return out;
+}
+
+function signPayload(text) {
+  var b64 = b64encode(utf8Bytes(text));
+  var sig = hexOf(hmacSha256(bytesFromHex(SIGN_KEY_HEX), utf8Bytes(b64)));
+  return "سجل-2\r\nB:" + b64 + "\r\nT:" + sig + "\r\n";
+}
+
 // ------------------------------------------------------------------ the form
 function addRow() {
   var tbl = $("peopleTable");
@@ -574,28 +755,13 @@ function doSave() {
     return;
   }
 
-  var courtSlug = safeName(court) || "court";
-  var compSlug = safeName(g.computer) || "PC";
-  var stampText = stamp();
+  var baseName = courtFileName(court);
   var made = 0, msgLines = "", lastPath = "";
 
   for (i = 1; i < tbl.rows.length; i++) {
     row = tbl.rows[i];
     name = trim(row.cells[0].getElementsByTagName("input")[0].value);
     phone = trim(row.cells[1].getElementsByTagName("input")[0].value);
-    var empSlug = safeName(name) || ("employee-" + i);
-
-    // A second run for the same employee on the same machine replaces the earlier file instead
-    // of leaving a near-duplicate that looks identical.
-    var pattern = (courtSlug + "__" + compSlug + "__" + empSlug + "__").toLowerCase();
-    var old = [], en = new Enumerator(folderObj.Files), file;
-    for (; !en.atEnd(); en.moveNext()) {
-      file = en.item();
-      if (String(file.Name).toLowerCase().indexOf(pattern) === 0 && /\.txt$/i.test(file.Name)) old.push(file.Name);
-    }
-    for (var k = 0; k < old.length; k++) {
-      try { f.DeleteFile(folder + "\\" + old[k], true); } catch (e) { note("حذف ملف قديم", e.message); }
-    }
 
     var lines =
       "المحكمة = " + court + "\r\n" +
@@ -610,9 +776,11 @@ function doSave() {
       "وقت القراءة = " + isoNow() + "\r\n" +
       "نسخة الأداة = 2\r\n";
 
-    var path = folder + "\\" + courtSlug + "__" + compSlug + "__" + empSlug + "__" + stampText + ".txt";
+    // The same employee saving again replaces their own file; a different employee on the same
+    // machine gets « (2) », « (3) » … so nobody's file is thrown away.
+    var path = pickPath(f, folder, baseName, name, phone);
     var out = f.CreateTextFile(path, true, true);
-    out.Write(lines);
+    out.Write(signPayload(lines));
     out.Close();
     made++;
     lastPath = path;
@@ -627,6 +795,45 @@ function doSave() {
 
 // The name mixes Arabic and Latin, so the engine reorders it on screen. Each segment is wrapped
 // in an isolate so what is shown matches the real name on disk.
+function pickPath(f, folder, base, name, phone) {
+  var n = 1;
+  var candidate = folder + "\\" + base + ".txt";
+  while (fileExists(f, candidate)) {
+    if (belongsTo(f, candidate, name, phone)) return candidate;
+    n++;
+    candidate = folder + "\\" + base + " (" + n + ").txt";
+  }
+  return candidate;
+}
+
+function fileExists(f, path) {
+  try { return f.FileExists(path); } catch (e) { return false; }
+}
+
+// The name is no longer in the file name, so the file itself says whose it is.
+function belongsTo(f, path, name, phone) {
+  var who = readValue(f, path, "الموظف");
+  if (who && who === name) return true;
+  var num = readValue(f, path, "الواتساب");
+  if (num && num === phone) return true;
+  return false;
+}
+
+function readValue(f, path, key) {
+  var stream = null, text = "", i;
+  try { stream = f.OpenTextFile(path, 1, false, -1); } catch (e) {
+    try { stream = f.OpenTextFile(path, 1, false, 0); } catch (e2) { return ""; }
+  }
+  try { text = stream.ReadAll(); } catch (e) {}
+  try { stream.Close(); } catch (e) {}
+  var lines = String(text).split(/\r?\n/);
+  for (i = 0; i < lines.length; i++) {
+    var at = lines[i].indexOf("=");
+    if (at > 0 && trim(lines[i].substring(0, at)) === key) return trim(lines[i].substring(at + 1));
+  }
+  return "";
+}
+
 function showName(n) {
   var parts = String(n).split("__"), out = "", i;
   for (i = 0; i < parts.length; i++) {

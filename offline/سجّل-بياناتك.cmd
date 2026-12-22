@@ -1,12 +1,12 @@
 @echo off
 rem Court registration tool. Double-click it: the form opens, and the result file
-rem is written in this same folder. Nothing to install, nothing to configure.
+rem is written in this same folder.
 setlocal
 cd /d "%~dp0"
 set "COURT_SELF=%~f0"
 where powershell >nul 2>nul
 if errorlevel 1 goto nops
-powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -Command "$ErrorActionPreference='Stop';$q=[char]34;try{$t=[IO.File]::ReadAllText($env:COURT_SELF,[Text.Encoding]::UTF8);$i=$t.LastIndexOf('#PAYLOAD#');if($i -lt 0){throw 'no-payload'};$h=$t.Substring($i+9).TrimStart();$base=$env:LOCALAPPDATA;if(-not $base){$base=$env:TEMP};$d=Join-Path $base 'court-tool';New-Item -ItemType Directory -Force -Path $d | Out-Null;$f=Join-Path $d 'tool.hta';[IO.File]::WriteAllText($f,$h,(New-Object Text.UTF8Encoding($true)));$env:COURT_OUT=(Get-Location).Path;$m=Join-Path $env:SystemRoot 'System32\mshta.exe';if(-not (Test-Path $m)){throw 'no-mshta'};$si=New-Object System.Diagnostics.ProcessStartInfo;$si.FileName=$m;$si.Arguments=$q+$f+$q;$si.UseShellExecute=$true;[void][System.Diagnostics.Process]::Start($si);Start-Sleep -Milliseconds 1500;if(-not (Get-Process mshta -ErrorAction SilentlyContinue)){throw 'no-window'}}catch{$e=$_.Exception.Message;if($e -eq 'no-mshta'){$b='2YXYtCDZhNin2YLZiiDYo9iv2KfYqSDZiNmK2YbYr9mI2LIg2KfZhNmE2Yog2KjYqti02LrZkdmEINin2YTYtdmB2K3YqSAobXNodGEpINi52YTZiSDYp9mE2KzZh9in2LIg2K/Zhy4NCg0K2KfZhNis2YfYp9iyINmF2K3Yqtin2Kwg2YbYs9iu2Kkg2YjZitmG2K/ZiNiyINmD2KfZhdmE2KnYjCDYo9mIINmB2YrZhyDYs9mK2KfYs9ipINi52YTZiSDYp9mE2KzZh9in2LIg2YXYp9mG2LnYqSDYp9mE2KrYtNi62YrZhC4NCtmD2YTZkdmFINmF2LPYpNmI2YQg2KfZhNmAIElUINmI2YLZiNmE2Yc6INmF2K3Yqtin2KwgbXNodGEg2YrYtNiq2LrZhC4='}elseif($e -eq 'no-window'){$b='2KfZhNij2K/Yp9ipINmF2YHYqtiq2K3Yqti0LiDYrNix2ZHYqCDYqtiv2YjYsyDYudmE2Ykg2KfZhNmF2YTZgSDYqtin2YbZii4NCg0K2YTZiCDZhtmB2LMg2KfZhNit2YPYp9mK2KnYjCDYp9io2LnYqiDYp9mE2LXZiNix2Kkg2K/ZiiDZhNmE2YXYs9ik2YjZhC4='}else{$b='2K3YtdmEINiu2LfYoyDZiNij2YbYpyDYqNmB2KrYrSDYp9mE2KPYr9in2KkuINis2LHZkdioINiq2K/ZiNizINi52YTZiSDYp9mE2YXZhNmBINiq2KfZhtmKLg0KDQrZhNmIINmG2YHYsyDYp9mE2K3Zg9in2YrYqdiMINin2KjYudiqINin2YTYtdmI2LHYqSDYr9mKINmE2YTZhdiz2KTZiNmELg=='};$s=New-Object -ComObject WScript.Shell;[void]$s.Popup([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b)),0,'Court tool',16)}"
+powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -Command "$ErrorActionPreference='Stop';$q=[char]34;try{$t=[IO.File]::ReadAllText($env:COURT_SELF,[Text.Encoding]::UTF8);$i=$t.LastIndexOf('#PAYLOAD#');if($i -lt 0){throw 'no-payload'};$b=($t.Substring($i+9) -replace '\s','');$ms=New-Object IO.MemoryStream(,[Convert]::FromBase64String($b));$ds=New-Object IO.Compression.DeflateStream($ms,[IO.Compression.CompressionMode]::Decompress);$sr=New-Object IO.StreamReader($ds,[Text.Encoding]::UTF8);$h=$sr.ReadToEnd();$base=$env:LOCALAPPDATA;if(-not $base){$base=$env:TEMP};$d=Join-Path $base 'court-tool';New-Item -ItemType Directory -Force -Path $d | Out-Null;$f=Join-Path $d 'tool.hta';[IO.File]::WriteAllText($f,$h,(New-Object Text.UTF8Encoding($true)));$env:COURT_OUT=(Get-Location).Path;$m=Join-Path $env:SystemRoot 'System32\mshta.exe';if(-not (Test-Path $m)){throw 'no-mshta'};$si=New-Object System.Diagnostics.ProcessStartInfo;$si.FileName=$m;$si.Arguments=$q+$f+$q;$si.UseShellExecute=$true;[void][System.Diagnostics.Process]::Start($si);Start-Sleep -Milliseconds 1500;if(-not (Get-Process mshta -ErrorAction SilentlyContinue)){throw 'no-window'}}catch{$e=$_.Exception.Message;if($e -eq 'no-mshta'){$x='2YXYtCDZhNin2YLZiiDYo9iv2KfYqSDZiNmK2YbYr9mI2LIg2KfZhNmE2Yog2KjYqti02LrZkdmEINin2YTYtdmB2K3YqSAobXNodGEpINi52YTZiSDYp9mE2KzZh9in2LIg2K/Zhy4NCg0K2KfZhNis2YfYp9iyINmF2K3Yqtin2Kwg2YbYs9iu2Kkg2YjZitmG2K/ZiNiyINmD2KfZhdmE2KnYjCDYo9mIINmB2YrZhyDYs9mK2KfYs9ipINi52YTZiSDYp9mE2KzZh9in2LIg2YXYp9mG2LnYqSDYp9mE2KrYtNi62YrZhC4NCtmD2YTZkdmFINmF2LPYpNmI2YQg2KfZhNmAIElUINmI2YLZiNmE2Yc6INmF2K3Yqtin2KwgbXNodGEg2YrYtNiq2LrZhC4='}elseif($e -eq 'no-window'){$x='2KfZhNij2K/Yp9ipINmF2YHYqtiq2K3Yqti0LiDYrNix2ZHYqCDYqtiv2YjYsyDYudmE2Ykg2KfZhNmF2YTZgSDYqtin2YbZii4NCg0K2YTZiCDZhtmB2LMg2KfZhNit2YPYp9mK2KnYjCDYp9io2LnYqiDYp9mE2LXZiNix2Kkg2K/ZiiDZhNmE2YXYs9ik2YjZhC4='}else{$x='2K3YtdmEINiu2LfYoyDZiNij2YbYpyDYqNmB2KrYrSDYp9mE2KPYr9in2KkuINis2LHZkdioINiq2K/ZiNizINi52YTZiSDYp9mE2YXZhNmBINiq2KfZhtmKLg0KDQrZhNmIINmG2YHYsyDYp9mE2K3Zg9in2YrYqdiMINin2KjYudiqINin2YTYtdmI2LHYqSDYr9mKINmE2YTZhdiz2KTZiNmELg=='};$s=New-Object -ComObject WScript.Shell;[void]$s.Popup([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($x)),0,'Court tool',16)}"
 exit /b
 :nops
 echo This tool needs Windows PowerShell, which is missing or blocked on this PC.
@@ -14,701 +14,90 @@ echo Ask the IT administrator to allow it, then run this file again.
 pause
 exit /b
 #PAYLOAD#
-<!DOCTYPE html>
-<html lang="ar" dir="rtl">
-<head>
-<meta charset="utf-8">
-<meta http-equiv="X-UA-Compatible" content="IE=edge">
-<title>تسجيل بيانات الموظف — وزارة العدل</title>
-<hta:application
-    id="app"
-    applicationname="court-registration-tool"
-    border="thin"
-    caption="yes"
-    maximizebutton="no"
-    minimizebutton="yes"
-    scroll="yes"
-    singleinstance="yes"
-    contextmenu="no" />
-<script type="text/javascript">
-// A script error shows as an Arabic line in the page instead of the English "Script Error"
-// dialog. Returning true tells the host the error was handled.
-window.onerror = function (msg, url, line) {
-  try {
-    showError("حصل خطأ في الصفحة (سطر " + line + "): " + msg);
-  } catch (e) {}
-  return true;
-};
-</script>
-<style>
-  html,body{width:100%;overflow-x:hidden}
-  body{background:#F7F4EC;color:#2b2b2b;font-family:Tahoma,"Segoe UI",sans-serif;font-size:14px;margin:0;padding:0}
-  .band{height:12px;background:#AD8D42}
-  .wrap{padding:14px 18px 24px;max-width:720px;margin:0 auto}
-  .org{font-size:12px;color:#7a7466}
-  h1{font-size:19px;margin:4px 0 12px;color:#2b2b2b}
-  h2{font-size:14px;margin:0 0 8px;color:#4C5717}
-  .card{background:#fff;border:1px solid #E6DCC4;padding:12px 14px;margin-bottom:12px}
-  table.facts{width:100%;border-collapse:collapse;font-size:13px;table-layout:fixed}
-  table.facts td{padding:3px 6px;border-bottom:1px dashed #E6DCC4}
-  table.facts td.k{color:#7a7466;width:40%}
-  table.facts td.v{font-family:Consolas,monospace;direction:ltr;text-align:left;word-break:break-all}
-  label{font-size:13px;color:#7a7466;display:block;margin:8px 0 3px}
-  select,input{font-family:Tahoma,sans-serif;font-size:14px;padding:6px 8px;border:1px solid #E6DCC4;background:#fff;width:100%;box-sizing:border-box;max-width:100%}
-  input.ltr{direction:ltr;font-family:Consolas,monospace}
-  table.people{width:100%;border-collapse:collapse;table-layout:fixed}
-  table.people th{font-size:12px;color:#7a7466;font-weight:normal;text-align:right;padding:2px 4px}
-  table.people td{padding:3px 4px}
-  button{font-family:Tahoma,sans-serif;font-size:14px;padding:8px 16px;border:0;background:#AD8D42;color:#fff;cursor:pointer}
-  button.ghost{background:#fff;color:#4C5717;border:1px solid #E6DCC4}
-  button.del{background:#fff;color:#8B2500;border:1px solid #E6DCC4;padding:6px 10px}
-  button[disabled]{opacity:.55;cursor:default}
-  .actions{margin-top:12px}
-  .msg{margin-top:10px;font-size:13px;line-height:1.7}
-  .big{font-size:19px;font-weight:bold;line-height:1.9}
-  .files{font-family:Consolas,monospace;font-size:12px;background:#F7F4EC;border:1px solid #E6DCC4;padding:8px;margin-top:8px}
-  .files div{direction:ltr;unicode-bidi:isolate;text-align:left;margin:2px 0}
-  .foot{text-align:center;font-size:11px;color:#7a7466;margin-top:14px}
-  .hint{font-size:12px;color:#7a7466;line-height:1.6;margin:6px 0 0}
-  .warn{background:#FDF3F1;border:1px solid #E4B4A8;color:#8B2500;padding:8px 10px;margin-top:8px;font-size:13px;line-height:1.7;display:none}
-  .diag{font-family:Consolas,monospace;font-size:11.5px;direction:ltr;text-align:left;background:#F7F4EC;border:1px solid #E6DCC4;padding:8px;margin-top:8px;white-space:pre-wrap;display:none;max-height:220px;overflow:auto}
-</style>
-</head>
-<body>
-<div class="band"></div>
-<div class="wrap">
-  <div class="org">جمهورية مصر العربية — وزارة العدل — قطاع التفتيش القضائي</div>
-  <h1>تسجيل بيانات الموظف</h1>
-
-  <div class="card">
-    <h2>البيانات اللي الأداة قرأتها من الجهاز</h2>
-    <table class="facts">
-      <tr><td class="k">الكمبيوتر</td><td class="v" id="fComputer">—</td></tr>
-      <tr><td class="k">كارت الشبكة</td><td class="v" id="fAdapter">—</td></tr>
-      <tr><td class="k">آي بي الجهاز</td><td class="v" id="fIp">—</td></tr>
-      <tr><td class="k">بوابة الشبكة</td><td class="v" id="fGateway">—</td></tr>
-      <tr><td class="k">MAC الكارت</td><td class="v" id="fMac">—</td></tr>
-      <tr><td class="k">ترتيب المسار (metric)</td><td class="v" id="fMetric">—</td></tr>
-      <tr><td class="k">ويندوز</td><td class="v" id="fWindows">—</td></tr>
-      <tr><td class="k">مصدر القراءة</td><td class="v" id="fSource">—</td></tr>
-    </table>
-    <div class="warn" id="warnBox"></div>
-    <div class="diag" id="diagBox"></div>
-    <div class="actions">
-      <button type="button" class="ghost" id="btnDiag" style="font-size:12px;padding:6px 12px">تشخيص</button>
-      <button type="button" class="ghost" id="btnRetry" style="font-size:12px;padding:6px 12px">إعادة قراءة الجهاز</button>
-    </div>
-  </div>
-
-  <div class="card">
-    <h2>بيانات الموظف</h2>
-    <label for="entity">اسم المحكمة / الجهة</label>
-    <input id="entity" type="text" maxlength="120" placeholder="اكتب اسم المحكمة أو الجهة بنفسك">
-
-    <table class="people" id="peopleTable">
-      <tr><th style="width:55%">اسم الموظف</th><th style="width:35%">رقم الواتساب</th><th></th></tr>
-      <tr>
-        <td><input type="text" id="pn0" maxlength="80" placeholder="الاسم كما هو في العمل"></td>
-        <td><input type="text" class="ltr" id="pp0" maxlength="11" placeholder="01xxxxxxxxx"></td>
-        <td></td>
-      </tr>
-    </table>
-    <div class="actions">
-      <button type="button" class="ghost" id="btnAdd">+ موظف آخر</button>
-    </div>
-    <p class="hint">كل موظف بيتحفظ له ملف لوحده جنب الأداة. لو الجهاز عليه أكتر من موظف، اضغط «+ موظف آخر» قبل الحفظ.</p>
-  </div>
-
-  <div class="actions">
-    <button type="button" id="btnSave">حفظ</button>
-  </div>
-  <div class="msg" id="msg"></div>
-  <div class="foot">جميع الحقوق محفوظة © وزارة العدل</div>
-</div>
-
-<script type="text/javascript">
-// ------------------------------------------------------------------ state
-var g = {
-  computer: "", adapter: "", ip: "", gateway: "", mac: "", windows: "", metric: "",
-  folder: "", source: "", notes: [], diag: [], warnings: []
-};
-var gRowCount = 0;
-
-function $(id) { return document.getElementById(id); }
-
-function trim(v) { return (v === null || v === undefined) ? "" : String(v).replace(/^\s+|\s+$/g, ""); }
-
-function pad2(v) { return (v < 10 ? "0" : "") + v; }
-
-function stamp() {
-  var d = new Date();
-  return d.getFullYear() + pad2(d.getMonth() + 1) + pad2(d.getDate()) + "-" + pad2(d.getHours()) + pad2(d.getMinutes());
-}
-
-// Local time with the machine's own offset, the same shape the server reads.
-function isoNow() {
-  var d = new Date();
-  var off = -d.getTimezoneOffset();
-  var sign = off < 0 ? "-" : "+";
-  if (off < 0) off = -off;
-  return d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate()) + "T" +
-    pad2(d.getHours()) + ":" + pad2(d.getMinutes()) + ":" + pad2(d.getSeconds()) +
-    sign + pad2(Math.floor(off / 60)) + ":" + pad2(off % 60);
-}
-
-// A file name Windows accepts, keeping Arabic letters and Latin/digits.
-function safeName(v) {
-  var out = "", i, c, code;
-  v = String(v === null || v === undefined ? "" : v);
-  for (i = 0; i < v.length; i++) {
-    c = v.charAt(i);
-    code = v.charCodeAt(i);
-    if (c === " " || c === "-" || c === "_") { out += "-"; continue; }
-    if (code >= 0x0600 && code <= 0x06FF) { out += c; continue; }
-    if ((code >= 48 && code <= 57) || (code >= 65 && code <= 90) || (code >= 97 && code <= 122)) { out += c; continue; }
-  }
-  while (out.indexOf("--") >= 0) out = out.replace("--", "-");
-  while (out.charAt(0) === "-") out = out.substring(1);
-  while (out.charAt(out.length - 1) === "-") out = out.substring(0, out.length - 1);
-  if (out.length > 40) out = out.substring(0, 40);
-  return out;
-}
-
-function shell() { return new ActiveXObject("WScript.Shell"); }
-function fs() { return new ActiveXObject("Scripting.FileSystemObject"); }
-
-function note(step, message) {
-  g.notes.push(step + ": " + message);
-}
-
-// ------------------------------------------------------------------ where the file goes
-function toolFolder() {
-  var out = "", p, f;
-  try {
-    out = shell().Environment("PROCESS")("COURT_OUT");
-  } catch (e) { out = ""; }
-  out = trim(out);
-  try {
-    if (out && fs().FolderExists(out)) return out;
-  } catch (e) {}
-  try {
-    p = unescape(document.location.pathname).replace(/\//g, "\\");
-    if (p.charAt(0) === "\\") p = p.substring(1);
-    f = fs().GetParentFolderName(p);
-    if (f && isTempFolder(f)) {
-      try {
-        var desk = shell().SpecialFolders("Desktop");
-        if (desk) return desk;
-      } catch (e) {}
-    }
-    return f;
-  } catch (e) {
-    note("فولدر الحفظ", e.message);
-    return "";
-  }
-}
-
-function isTempFolder(folder) {
-  var low = String(folder).toLowerCase();
-  return low.indexOf("\\appdata\\local\\temp") >= 0 || low.indexOf("\\temp\\") >= 0 || low.substring(low.length - 5) === "\\temp";
-}
-
-// ------------------------------------------------------------------ reading the machine
-function isVirtual(desc) {
-  var d = String(desc || "").toLowerCase();
-  var words = ["hyper-v", "vethernet", "wsl", "radmin", "vmware", "virtualbox", "tap-", "openvpn",
-    "wireguard", "loopback", "hamachi", "tailscale", "zerotier", "vpn", "bluetooth", "pseudo"];
-  for (var i = 0; i < words.length; i++) if (d.indexOf(words[i]) >= 0) return true;
-  return false;
-}
-
-function isVirtualIp(ip) {
-  var p = String(ip || "").split(".");
-  if (p.length !== 4) return true;
-  var a = p[0], b = p[1], c = p[2];
-  if (a === "26" || a === "127" || a === "0") return true;
-  if (a === "169" && b === "254") return true;
-  if (a === "172" && Number(b) >= 16 && Number(b) <= 31) return true;
-  if (a === "192" && b === "168" && c === "56") return true;
-  return false;
-}
-
-// WMI hands back a VBArray, not a JavaScript array.
-function toArray(v) {
-  if (!v) return [];
-  try { if (typeof v.length === "number") return v; } catch (e) {}
-  try { return (new VBArray(v)).toArray(); } catch (e) { return []; }
-}
-
-function firstIp(list) {
-  var arr = toArray(list);
-  for (var i = 0; i < arr.length; i++) {
-    var ip = String(arr[i]);
-    if (ip.indexOf(".") > 0 && ip.substring(0, 8) !== "169.254.") return ip;
-  }
-  return "";
-}
-
-// WMI first: it gives the route table, the adapter behind it and the address in one place.
-function readFromWmi() {
-  var wmi, got = false, i;
-  try {
-    wmi = GetObject("winmgmts:\\\\.\\root\\cimv2");
-  } catch (e) {
-    note("WMI", "مش قادر أفتح WMI (" + e.message + ")");
-    return false;
-  }
-  try {
-    var os = new Enumerator(wmi.ExecQuery("SELECT Caption, Version FROM Win32_OperatingSystem"));
-    for (; !os.atEnd(); os.moveNext()) {
-      var o = os.item();
-      g.windows = trim(o.Caption + " " + o.Version);
-    }
-  } catch (e) { note("WMI ويندوز", e.message); }
-
-  var routes = [];
-  try {
-    var rs = new Enumerator(wmi.ExecQuery("SELECT InterfaceIndex, NextHop, Metric1 FROM Win32_IP4RouteTable WHERE Destination='0.0.0.0' AND Mask='0.0.0.0'"));
-    for (; !rs.atEnd(); rs.moveNext()) {
-      var r = rs.item();
-      if (r.NextHop && String(r.NextHop) !== "0.0.0.0") {
-        routes.push({ index: Number(r.InterfaceIndex), metric: Number(r.Metric1), gateway: String(r.NextHop) });
-      }
-    }
-  } catch (e) { note("WMI المسارات", e.message); }
-
-  routes.sort(function (a, b) { return a.metric - b.metric; });
-
-  var adapters = [];
-  try {
-    var as = new Enumerator(wmi.ExecQuery("SELECT InterfaceIndex, Description, MACAddress, IPAddress FROM Win32_NetworkAdapterConfiguration WHERE IPEnabled=True"));
-    for (; !as.atEnd(); as.moveNext()) {
-      var a = as.item();
-      adapters.push({
-        index: Number(a.InterfaceIndex),
-        desc: trim(a.Description),
-        mac: trim(a.MACAddress),
-        ip: firstIp(a.IPAddress)
-      });
-    }
-  } catch (e) { note("WMI الكروت", e.message); }
-
-  for (i = 0; i < adapters.length; i++) {
-    g.diag.push("[WMI] index=" + adapters[i].index + " ip=" + (adapters[i].ip || "-") +
-      " mac=" + (adapters[i].mac || "-") + " name=" + adapters[i].desc);
-  }
-
-  for (i = 0; i < routes.length && i < 12; i++) {
-    var route = routes[i];
-    var found = null;
-    for (var j = 0; j < adapters.length; j++) if (adapters[j].index === route.index) found = adapters[j];
-    if (!found) continue;
-    g.diag.push("[WMI] route metric=" + route.metric + " gw=" + route.gateway + " index=" + route.index +
-      " -> " + (isVirtual(found.desc) ? "متخطي (كارت وهمي)" : "مرشح") + " ip=" + (found.ip || "-"));
-    if (isVirtual(found.desc) || !found.ip || isVirtualIp(found.ip)) continue;
-    g.adapter = found.desc;
-    g.mac = found.mac;
-    g.ip = found.ip;
-    g.gateway = route.gateway;
-    g.metric = String(route.metric);
-    g.source = "WMI";
-    got = true;
-    break;
-  }
-  if (!got) note("WMI", "مالقيتش كارت شبكة حقيقي في المسارات الافتراضية");
-  return got;
-}
-
-function runCommand(command) {
-  try {
-    var ex = new ActiveXObject("WScript.Shell").Exec(command);
-    var out = ex.StdOut.ReadAll();
-    try { ex.Terminate(); } catch (e) {}
-    return out;
-  } catch (e) {
-    note("تنفيذ " + command, e.message);
-    return "";
-  }
-}
-
-// route print -4 is a table of numbers, so it reads the same on an Arabic or an English Windows:
-// destination, netmask, gateway, interface address, metric.
-function readFromCommands() {
-  var out = runCommand("cmd /c route print -4");
-  var lines = String(out).split(/\r?\n/);
-  var routes = [], i;
-  for (i = 0; i < lines.length; i++) {
-    var m = lines[i].match(/^\s*0\.0\.0\.0\s+0\.0\.0\.0\s+(\d{1,3}(?:\.\d{1,3}){3})\s+(\d{1,3}(?:\.\d{1,3}){3})\s+(\d+)/);
-    if (m) routes.push({ gateway: m[1], ip: m[2], metric: Number(m[3]) });
-  }
-  if (!routes.length) {
-    note("route print", "مالقيتش مسار افتراضي 0.0.0.0 في مخرج route print");
-    return false;
-  }
-  routes.sort(function (a, b) { return a.metric - b.metric; });
-  var best = null;
-  for (i = 0; i < routes.length; i++) {
-    g.diag.push("[route] default gw=" + routes[i].gateway + " ip=" + routes[i].ip + " metric=" + routes[i].metric +
-      (isVirtualIp(routes[i].ip) ? "  (كارت وهمي، متخطي)" : ""));
-    if (isVirtualIp(routes[i].ip)) continue;
-    best = routes[i];
-    break;
-  }
-  if (!best) {
-    note("route print", "كل المسارات الافتراضية على كروت وهمية");
-    return false;
-  }
-  g.ip = best.ip;
-  g.gateway = best.gateway;
-  g.metric = String(best.metric);
-  g.source = "route + ipconfig";
-
-  var cfg = readFromIpconfig(best.ip);
-  if (!cfg) {
-    note("ipconfig", "مالقيتش بلوك الكارت اللي عليه العنوان " + best.ip);
-  } else {
-    g.adapter = cfg.title;
-    g.mac = cfg.mac;
-  }
-  if (!g.mac) {
-    g.mac = macFromGetmac(g.adapter);
-    if (g.mac) g.source += " + getmac";
-  }
-  return true;
-}
-
-// The block that carries that address. An adapter header is a line ending in ":" followed by a
-// line of dashes, which is the same on every Windows language.
-function readFromIpconfig(ip) {
-  var out = runCommand("cmd /c ipconfig /all");
-  var lines = String(out).split(/\r?\n/);
-  var sections = [], cur = null, i;
-  for (i = 0; i < lines.length; i++) {
-    var line = lines[i];
-    if (/^\S.*:\s*$/.test(line)) {
-      cur = { title: trim(line.replace(/:\s*$/, "")), body: "" };
-      sections.push(cur);
-      continue;
-    }
-    if (cur) cur.body += line + "\n";
-  }
-  for (i = 0; i < sections.length; i++) {
-    g.diag.push("[ipconfig] " + sections[i].title + (sections[i].body.indexOf(ip) >= 0 ? "  <== فيه " + ip : ""));
-  }
-  for (i = 0; i < sections.length; i++) {
-    if (sections[i].body.indexOf(ip) >= 0) {
-      var mac = sections[i].body.match(/([0-9A-Fa-f]{2}-){5}[0-9A-Fa-f]{2}/);
-      return { title: sections[i].title, mac: mac ? mac[0].toUpperCase() : "" };
-    }
-  }
-  return null;
-}
-
-function macFromGetmac(adapterName) {
-  var out = runCommand("cmd /c getmac /v /fo csv");
-  var lines = String(out).split(/\r?\n/);
-  var wanted = String(adapterName || "").toLowerCase(), i;
-  var shortName = wanted.match(/adapter\s+(.+)$/);
-  if (shortName) wanted = shortName[1];
-  for (i = 0; i < lines.length; i++) {
-    var mac = lines[i].match(/([0-9A-Fa-f]{2}-){5}[0-9A-Fa-f]{2}/);
-    if (!mac) continue;
-    if (!wanted || lines[i].toLowerCase().indexOf(wanted) >= 0) return mac[0].toUpperCase();
-  }
-  return "";
-}
-
-function readWindowsFromRegistry() {
-  if (g.windows) return;
-  try {
-    var s = shell();
-    var name = s.RegRead("HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\ProductName");
-    var build = s.RegRead("HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\CurrentBuild");
-    g.windows = trim(name + " " + build);
-  } catch (e) {
-    note("اسم ويندوز من الريجستري", e.message);
-  }
-}
-
-function readFacts() {
-  g.notes = [];
-  g.diag = [];
-  g.adapter = ""; g.ip = ""; g.gateway = ""; g.mac = ""; g.windows = ""; g.metric = ""; g.source = "";
-  try {
-    g.computer = trim(shell().ExpandEnvironmentStrings("%COMPUTERNAME%"));
-  } catch (e) {
-    note("اسم الكمبيوتر", e.message);
-  }
-  var ok = readFromWmi();
-  if (!ok || !g.ip || !g.gateway || !g.adapter) {
-    if (!ok) g.diag.push("[fallback] WMI مالقاش، بقرا من أوامر ويندوز");
-    var got = readFromCommands();
-    if (!got && !g.ip) {
-      g.diag.push("[fallback] الأوامر كمان مالقيتش");
-    }
-  }
-  readWindowsFromRegistry();
-}
-
-function fillFacts() {
-  $("fComputer").innerText = g.computer || "—";
-  $("fAdapter").innerText = g.adapter || "—";
-  $("fIp").innerText = g.ip || "—";
-  $("fGateway").innerText = g.gateway || "—";
-  $("fMac").innerText = g.mac || "—";
-  $("fMetric").innerText = g.metric || "—";
-  $("fWindows").innerText = g.windows || "—";
-  $("fSource").innerText = g.source || "مفيش";
-
-  var missing = [];
-  if (!g.ip) missing.push("آي بي الجهاز");
-  if (!g.gateway) missing.push("بوابة الشبكة");
-  if (!g.adapter) missing.push("كارت الشبكة");
-  if (!g.mac) missing.push("MAC الكارت");
-  if (!g.windows) missing.push("ويندوز");
-  g.warnings = missing;
-
-  var box = $("warnBox");
-  if (missing.length === 0) {
-    box.style.display = "none";
-    box.innerHTML = "";
-  } else {
-    box.style.display = "block";
-    box.innerHTML = "<b>بيانات الجهاز ناقصة: " + missing.join(" · ") + "</b><br>" +
-      "ممكن تكمل وتحفظ عادي، وهتتكتب في الملف «غير متاح» بدل القيمة الناقصة. " +
-      "بس الأفضل تضغط «تشخيص» وتبعت الصورة للمسؤول." +
-      (g.notes.length ? "<br><span style=\"font-size:12px\">" + escapeHtml(g.notes.join(" | ")) + "</span>" : "");
-  }
-  $("diagBox").innerHTML = escapeHtml(diagText());
-}
-
-function diagText() {
-  var out = [];
-  out.push("source: " + (g.source || "-"));
-  out.push("computer: " + (g.computer || "-"));
-  out.push("adapter: " + (g.adapter || "-"));
-  out.push("ip: " + (g.ip || "-"));
-  out.push("gateway: " + (g.gateway || "-"));
-  out.push("mac: " + (g.mac || "-"));
-  out.push("metric: " + (g.metric || "-"));
-  out.push("windows: " + (g.windows || "-"));
-  out.push("folder: " + (g.folder || "-"));
-  out.push("");
-  for (var i = 0; i < g.diag.length; i++) out.push(g.diag[i]);
-  if (g.notes.length) {
-    out.push("");
-    out.push("errors:");
-    for (i = 0; i < g.notes.length; i++) out.push(" - " + g.notes[i]);
-  }
-  return out.join("\n");
-}
-
-function escapeHtml(v) {
-  return String(v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-}
-
-// ------------------------------------------------------------------ the form
-function addRow() {
-  var tbl = $("peopleTable");
-  var row = tbl.insertRow(-1);
-  var c1 = row.insertCell(-1), c2 = row.insertCell(-1), c3 = row.insertCell(-1);
-  gRowCount++;
-  c1.innerHTML = '<input type="text" id="pn' + gRowCount + '" maxlength="80" placeholder="الاسم كما هو في العمل">';
-  c2.innerHTML = '<input type="text" class="ltr" id="pp' + gRowCount + '" maxlength="11" placeholder="01xxxxxxxxx">';
-  c3.innerHTML = '<button type="button" class="del" onclick="removeRow(this)">×</button>';
-}
-
-function removeRow(btn) {
-  var tbl = $("peopleTable");
-  if (tbl.rows.length > 2) {
-    var row = btn.parentNode.parentNode;
-    tbl.deleteRow(row.rowIndex);
-  }
-}
-
-function showMsg(text, ok) {
-  var m = $("msg");
-  m.innerText = text;
-  m.style.color = ok ? "#4C5717" : "#8B2500";
-}
-
-function showError(text) {
-  var m = $("msg");
-  if (!m) return;
-  m.style.color = "#8B2500";
-  m.innerText = text;
-}
-
-function valueOrMissing(v) {
-  return (v === null || v === undefined || trim(v) === "") ? "غير متاح" : v;
-}
-
-function save() {
-  var btn = $("btnSave");
-  btn.disabled = true;
-  btn.innerText = "جارٍ الحفظ…";
-  try {
-    doSave();
-  } catch (e) {
-    showError("حصل خطأ وأنا بحفظ الملف: " + e.message + " (رقم " + (e.number || "?") + "). مفيش ملف اتكتب.");
-  }
-  btn.disabled = false;
-  btn.innerText = "حفظ";
-}
-
-function doSave() {
-  var court = trim($("entity").value);
-  if (court.length < 3) {
-    showMsg("اكتب اسم المحكمة أو الجهة الأول (3 حروف على الأقل).", false);
-    $("entity").focus();
-    return;
-  }
-
-  var tbl = $("peopleTable"), i, row, name, phone;
-  for (i = 1; i < tbl.rows.length; i++) {
-    row = tbl.rows[i];
-    name = trim(row.cells[0].getElementsByTagName("input")[0].value);
-    phone = trim(row.cells[1].getElementsByTagName("input")[0].value);
-    if (name.length < 2) {
-      showMsg("صف " + i + ": اكتب اسم الموظف.", false);
-      return;
-    }
-    if (phone.length !== 11 || phone.substring(0, 2) !== "01") {
-      showMsg("صف " + i + ": رقم الواتساب لازم 11 رقم ويبدأ بـ 01 — المكتوب " + phone.length + " رقم.", false);
-      return;
-    }
-  }
-
-  var folder = g.folder || toolFolder();
-  g.folder = folder;
-  var f, folderObj;
-  try {
-    f = fs();
-    folderObj = f.GetFolder(folder);
-  } catch (e) {
-    showMsg("مش قادر أفتح فولدر الحفظ: " + folder + " (" + e.message + ")", false);
-    return;
-  }
-
-  var courtSlug = safeName(court) || "court";
-  var compSlug = safeName(g.computer) || "PC";
-  var stampText = stamp();
-  var made = 0, msgLines = "", lastPath = "";
-
-  for (i = 1; i < tbl.rows.length; i++) {
-    row = tbl.rows[i];
-    name = trim(row.cells[0].getElementsByTagName("input")[0].value);
-    phone = trim(row.cells[1].getElementsByTagName("input")[0].value);
-    var empSlug = safeName(name) || ("employee-" + i);
-
-    // A second run for the same employee on the same machine replaces the earlier file instead
-    // of leaving a near-duplicate that looks identical.
-    var pattern = (courtSlug + "__" + compSlug + "__" + empSlug + "__").toLowerCase();
-    var old = [], en = new Enumerator(folderObj.Files), file;
-    for (; !en.atEnd(); en.moveNext()) {
-      file = en.item();
-      if (String(file.Name).toLowerCase().indexOf(pattern) === 0 && /\.txt$/i.test(file.Name)) old.push(file.Name);
-    }
-    for (var k = 0; k < old.length; k++) {
-      try { f.DeleteFile(folder + "\\" + old[k], true); } catch (e) { note("حذف ملف قديم", e.message); }
-    }
-
-    var lines =
-      "المحكمة = " + court + "\r\n" +
-      "الكمبيوتر = " + valueOrMissing(g.computer) + "\r\n" +
-      "الموظف = " + name + "\r\n" +
-      "الواتساب = " + phone + "\r\n" +
-      "آي بي الجهاز = " + valueOrMissing(g.ip) + "\r\n" +
-      "بوابة الشبكة = " + valueOrMissing(g.gateway) + "\r\n" +
-      "الكارت = " + valueOrMissing(g.adapter) + "\r\n" +
-      "MAC الكارت = " + valueOrMissing(g.mac) + "\r\n" +
-      "ويندوز = " + valueOrMissing(g.windows) + "\r\n" +
-      "وقت القراءة = " + isoNow() + "\r\n" +
-      "نسخة الأداة = 2\r\n";
-
-    var path = folder + "\\" + courtSlug + "__" + compSlug + "__" + empSlug + "__" + stampText + ".txt";
-    var out = f.CreateTextFile(path, true, true);
-    out.Write(lines);
-    out.Close();
-    made++;
-    lastPath = path;
-    msgLines += "<div>" + showName(f.GetFileName(path)) + "</div>";
-  }
-
-  showBig(made, msgLines);
-  try {
-    shell().Run('explorer.exe /select,"' + lastPath + '"', 1, false);
-  } catch (e) { note("فتح الفولدر", e.message); }
-}
-
-// The name mixes Arabic and Latin, so the engine reorders it on screen. Each segment is wrapped
-// in an isolate so what is shown matches the real name on disk.
-function showName(n) {
-  var parts = String(n).split("__"), out = "", i;
-  for (i = 0; i < parts.length; i++) {
-    if (i > 0) out += "__";
-    out += "\u2066" + parts[i] + "\u2069\u200E";
-  }
-  return out;
-}
-
-function showBig(count, fileList) {
-  var box = $("msg");
-  box.className = "msg";
-  box.innerHTML =
-    '<div class="big" style="color:#4C5717">تم إنشاء ملف، أرسله إلى الواتساب على رقم 01550222550</div>' +
-    '<div class="big" style="color:#8B2500">كـ «مستند»، مش صورة</div>' +
-    (g.warnings && g.warnings.length
-      ? '<div style="color:#8B2500;margin-top:6px">تنبيه: بيانات الجهاز ناقصة (' + escapeHtml(g.warnings.join(" · ")) + ') واتكتبت في الملف «غير متاح».</div>'
-      : '') +
-    '<div style="margin-top:8px">عدد الملفات: ' + count + ' — في الفولدر ده:</div>' +
-    '<div class="files"><div>' + showName(g.folder) + '</div>' + fileList + '</div>' +
-    '<div style="margin-top:6px">فتحت الفولدر وحددت الملف. لو فيه أكتر من ملف، ابعتهم كلهم مرة واحدة على نفس الرقم.</div>';
-}
-
-// ------------------------------------------------------------------ wiring
-var gStarted = false;
-function init() {
-  if (gStarted) return;
-  gStarted = true;
-  try { window.resizeTo(780, 760); } catch (e) {}
-  gRowCount = 0;
-  g.folder = toolFolder();
-  readFacts();
-  fillFacts();
-  try { $("entity").focus(); } catch (e) {}
-}
-
-function retryFacts() {
-  var btn = $("btnRetry");
-  btn.disabled = true;
-  btn.innerText = "بقرا…";
-  try {
-    readFacts();
-    fillFacts();
-  } catch (e) {
-    note("إعادة القراءة", e.message);
-    fillFacts();
-  }
-  btn.disabled = false;
-  btn.innerText = "إعادة قراءة الجهاز";
-}
-
-function toggleDiag() {
-  var box = $("diagBox");
-  box.style.display = (box.style.display === "block") ? "none" : "block";
-}
-
-function wire() {
-  $("btnAdd").onclick = addRow;
-  $("btnSave").onclick = save;
-  $("btnDiag").onclick = toggleDiag;
-  $("btnRetry").onclick = retryFacts;
-  window.onload = init;
-  if (document.readyState === "complete") init();
-}
-
-wire();
-</script>
-</body>
-</html>
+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
