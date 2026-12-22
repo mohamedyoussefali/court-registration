@@ -40,7 +40,7 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public final class App {
 
-    static final String VERSION = "1.6.3";
+    static final String VERSION = "1.6.4";
 
     private static Db db;
     private static NetInfo net;

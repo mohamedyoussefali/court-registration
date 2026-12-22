@@ -59,6 +59,7 @@
       <tr><td class="k">آي بي الجهاز</td><td class="v" id="fIp">—</td></tr>
       <tr><td class="k">بوابة الشبكة</td><td class="v" id="fGateway">—</td></tr>
       <tr><td class="k">MAC الكارت</td><td class="v" id="fMac">—</td></tr>
+      <tr><td class="k">ترتيب المسار (metric)</td><td class="v" id="fMetric">—</td></tr>
       <tr><td class="k">ويندوز</td><td class="v" id="fWindows">—</td></tr>
     </table>
     <p class="hint">لو أي قيمة فاضية أو غلط، متكملش — كلّم المسؤول.</p>
@@ -101,7 +102,7 @@ var FIXED_COURT = "";
 </script>
 
 <script language="VBScript">
-Dim gComputer, gAdapter, gIp, gGateway, gMac, gWindows, gFolder, gRowCount
+Dim gComputer, gAdapter, gIp, gGateway, gMac, gWindows, gFolder, gRowCount, gMetric
 
 Sub Init()
     window.resizeTo 780, 720
@@ -159,7 +160,9 @@ Sub ReadFacts()
             End If
         Next
         If ip <> "" Then
-            If Not IsVirtual(desc) Then Exit Do
+            If Not IsVirtual(desc) Then
+                If Not IsVirtualIp(ip) Then Exit Do
+            End If
         End If
         tried.Add CStr(bestIdx), True
         bestIdx = -1
@@ -181,6 +184,7 @@ Sub ReadFacts()
 
     gIp = ip
     gGateway = bestGw
+    gMetric = bestMetric
     gAdapter = desc
     gMac = mac
     On Error GoTo 0
@@ -191,7 +195,26 @@ Sub ReadFacts()
     document.getElementById("fGateway").innerText = gGateway
     document.getElementById("fMac").innerText = gMac
     document.getElementById("fWindows").innerText = gWindows
+    document.getElementById("fMetric").innerText = gMetric
 End Sub
+
+Function IsVirtualIp(ip)
+    Dim p, a, b, c
+    IsVirtualIp = True
+    If ip = "" Then Exit Function
+    p = Split(ip, ".")
+    If UBound(p) <> 3 Then Exit Function
+    a = p(0)
+    b = p(1)
+    c = p(2)
+    If a = "26" Or a = "127" Or a = "0" Then Exit Function
+    If a = "169" And b = "254" Then Exit Function
+    If a = "172" Then
+        If CInt(b) >= 16 And CInt(b) <= 31 Then Exit Function
+    End If
+    If a = "192" And b = "168" And c = "56" Then Exit Function
+    IsVirtualIp = False
+End Function
 
 Function IsVirtual(desc)
     Dim d

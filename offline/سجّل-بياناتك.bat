@@ -36,65 +36,92 @@ echo   بقرا بيانات الجهاز ...
 echo.
 
 rem ---------------------------------------------------------------- facts
-rem The default route with the lowest metric is the real adapter. Virtual
-rem adapters (Hyper-V, WSL, Radmin, VMware, TAP/TUN, VPN) carry a high metric
-rem or no default route at all, so the lowest one is the physical card.
+rem The adapter is the one that owns the DEFAULT ROUTE (0.0.0.0/0), never the first
+rem adapter that happens to appear in ipconfig. Routes are tried in metric order and an
+rem interface is skipped when its address is a virtual one: Radmin (26.x), WSL/Hyper-V
+rem (172.16-31.x), VirtualBox host-only (192.168.56.x), loopback and the 169.254 range.
 set "BESTM=999999"
 set "GW="
 set "IFIP="
-for /f "tokens=1-5" %%a in ('route print -4 2^>nul ^| findstr /b /r /c:"^ *0\.0\.0\.0"') do (
-    if "%%a"=="0.0.0.0" if "%%b"=="0.0.0.0" (
-        set "M=%%e"
-        if !M! LSS !BESTM! (
-            set "BESTM=!M!"
+set "IFMET="
+for /f "tokens=1-5" %%a in ('route print -4 2^>nul ^| findstr /r /c:"^ *0\.0\.0\.0  *0\.0\.0\.0"') do (
+    set "CAND=%%d"
+    set "MET=%%e"
+    call :UsableIp "!CAND!"
+    if "!USABLE!"=="1" (
+        if !MET! LSS !BESTM! (
+            set "BESTM=!MET!"
             set "GW=%%c"
-            set "IFIP=%%d"
+            set "IFIP=!CAND!"
+            set "IFMET=!MET!"
         )
     )
 )
 
+rem ---- the ipconfig block that owns that address: description, MAC, gateway, adapter name
 set "DESC="
 set "MAC="
 set "ADAPTER="
+set "BLK_NAME="
+set "BLK_DESC="
+set "BLK_MAC="
+set "BLK_IP="
+set "BLK_GW="
+if not "%IFIP%"=="" (
+    for /f "usebackq delims=" %%L in (`ipconfig /all 2^>nul`) do (
+        set "LINE=%%L"
+        if "!LINE!"=="" (
+            if "!BLK_IP!"=="%IFIP%" call :TakeBlock
+            set "BLK_NAME="
+            set "BLK_DESC="
+            set "BLK_MAC="
+            set "BLK_IP="
+            set "BLK_GW="
+        ) else (
+            if "!LINE:~0,1!" NEQ " " set "BLK_NAME=!LINE!"
+            echo !LINE! | findstr /c:"Description" >nul && for /f "tokens=1* delims=:" %%k in ("!LINE!") do set "BLK_DESC=%%l"
+            echo !LINE! | findstr /c:"Physical Address" >nul && for /f "tokens=1* delims=:" %%k in ("!LINE!") do set "BLK_MAC=%%l"
+            echo !LINE! | findstr /c:"IPv4 Address" >nul && for /f "tokens=1* delims=:" %%k in ("!LINE!") do (
+                set "V=%%l"
+                set "V=!V: =!"
+                set "V=!V:(Preferred)=!"
+                set "V=!V:(Temporary)=!"
+                set "BLK_IP=!V!"
+            )
+            echo !LINE! | findstr /c:"Default Gateway" >nul && for /f "tokens=1* delims=:" %%k in ("!LINE!") do (
+                set "V=%%l"
+                set "V=!V: =!"
+                set "BLK_GW=!V!"
+            )
+        )
+    )
+    if "!BLK_IP!"=="%IFIP%" call :TakeBlock
+)
+if defined DESC set "DESC=%DESC:~1%"
+if defined MAC set "MAC=%MAC:~1%"
+if defined ADAPTER set "ADAPTER=%ADAPTER::=%"
+if not "%GW%"=="" set "GW=%GW: =%"
+
+rem ---- the windows version, and a hard check that nothing partial gets through
 set "OS="
 for /f "tokens=1* delims==" %%k in ('wmic os get Caption /value 2^>nul ^| findstr /b /c:"Caption="') do set "OS=%%l"
 if "%OS%"=="" for /f "tokens=2 delims=[]" %%v in ('ver') do set "OS=%%v"
 
-if not "%IFIP%"=="" (
-    set "INBLOCK="
-    for /f "usebackq delims=" %%L in (`ipconfig /all 2^>nul`) do (
-        set "LINE=%%L"
-        if not "!LINE!"=="" (
-            if "!LINE:~0,1!" NEQ " " (
-                set "ADAPTER=!LINE!"
-                set "INBLOCK="
-            )
-            echo !LINE! | findstr /c:"%IFIP%" >nul && set "INBLOCK=1"
-            if "!INBLOCK!"=="1" (
-                echo !LINE! | findstr /b /c:"Description" >nul && for /f "tokens=1* delims=:" %%k in ("!LINE!") do set "DESC=%%l"
-                echo !LINE! | findstr /b /c:"Physical Address" >nul && for /f "tokens=1* delims=:" %%k in ("!LINE!") do set "MAC=%%l"
-                echo !LINE! | findstr /c:"الوصف" >nul && for /f "tokens=1* delims=:" %%k in ("!LINE!") do set "DESC=%%l"
-                echo !LINE! | findstr /c:"العنوان الفعلي" >nul && for /f "tokens=1* delims=:" %%k in ("!LINE!") do set "MAC=%%l"
-            )
-        )
-    )
-)
-if not "%DESC%"=="" set "DESC=%DESC:~1%"
-if not "%MAC%"=="" set "MAC=%MAC:~1%"
-if not "%ADAPTER%"=="" set "ADAPTER=%ADAPTER::=%"
-if not "%ADAPTER%"=="" set "ADAPTER=%ADAPTER: =%"
-
-if "%IFIP%"=="" (
-    echo   [x] مقدرتش أقرا آي بي الجهاز. اتأكد إن الشبكة متوصلة وجرب تاني.
+call :UsableIp "%IFIP%"
+if not "%USABLE%"=="1" (
+    echo.
+    echo   [x] مقدرتش أحدد كارت الشبكة الحقيقي ولا عنوانه.
+    echo       شغّل الأداة التانية: سجّل-بياناتك.hta
+    echo       أو اتأكد إن الجهاز متوصل بالشبكة، وجرب تاني.
     echo.
     pause
     exit /b 1
 )
 
 echo   الكمبيوتر     : %COMPUTERNAME%
-echo   الكارت        : %ADAPTER% %DESC%
+echo   الكارت        : %ADAPTER%  %DESC%
 echo   آي بي الجهاز  : %IFIP%
-echo   بوابة الشبكة  : %GW%
+echo   بوابة الشبكة  : %GW%   (metric %IFMET%)
 echo   MAC الكارت    : %MAC%
 echo.
 
@@ -185,3 +212,32 @@ echo.
 start "" explorer.exe "%ROOT%"
 pause
 exit /b 0
+
+:UsableIp
+rem USABLE=1 only for a well-formed IPv4 that is not a virtual adapter's address.
+set "USABLE=0"
+set "T=%~1"
+if "%T%"=="" goto :eof
+echo %T%| findstr /r /c:"^[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*$" >nul || goto :eof
+for /f "tokens=1-3 delims=." %%a in ("%T%") do (
+    set "O1=%%a"
+    set "O2=%%b"
+    set "O3=%%c"
+)
+if "%O1%"=="0" goto :eof
+if "%O1%"=="127" goto :eof
+if "%O1%"=="169" if "%O2%"=="254" goto :eof
+if "%O1%"=="26" goto :eof
+if "%O1%"=="172" if %O2% GEQ 16 if %O2% LEQ 31 goto :eof
+if "%O1%"=="192" if "%O2%"=="168" if "%O3%"=="56" goto :eof
+set "USABLE=1"
+goto :eof
+
+:TakeBlock
+rem The block that matched the default-route address: trim it and keep its values.
+set "ADAPTER=%BLK_NAME%"
+set "DESC=%BLK_DESC%"
+set "MAC=%BLK_MAC%"
+set "TMP=!BLK_GW!"
+if defined TMP set "GW=!TMP:~1!"
+goto :eof

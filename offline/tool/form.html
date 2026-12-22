@@ -105,6 +105,32 @@
   fact('بوابة الشبكة', F.gateway);
   fact('MAC الكارت', F.mac);
   fact('ويندوز', F.windows);
+  if (F.metric) fact('ترتيب المسار (metric)', F.metric);
+
+  // The .bat reads these from route/ipconfig text. If anything came out wrong the page
+  // refuses to go on instead of writing a value that merely looks like an address.
+  function validIp(v) { return /^\d{1,3}(\.\d{1,3}){3}$/.test(v || ''); }
+  function virtualIp(v) {
+    var p = (v || '').split('.');
+    if (p.length !== 4) return true;
+    if (p[0] === '26' || p[0] === '127' || p[0] === '0') return true;
+    if (p[0] === '169' && p[1] === '254') return true;
+    if (p[0] === '172' && +p[1] >= 16 && +p[1] <= 31) return true;
+    if (p[0] === '192' && p[1] === '168' && p[2] === '56') return true;
+    return false;
+  }
+  var bad = [];
+  if (!validIp(F.ip)) bad.push('آي بي الجهاز');
+  else if (virtualIp(F.ip)) bad.push('آي بي الجهاز (كارت افتراضي)');
+  if (F.gateway && (!validIp(F.gateway) || virtualIp(F.gateway))) bad.push('بوابة الشبكة');
+  if (!F.mac) bad.push('MAC الكارت');
+  if (bad.length) {
+    var warn = document.createElement('div');
+    warn.style.cssText = 'background:#FBE9E7;border:1px solid #8B2500;color:#8B2500;padding:10px 12px;border-radius:10px;margin:10px 0;font-size:14px;line-height:1.8';
+    warn.textContent = 'البيانات اللي اتقرت من الجهاز مش مظبوطة: ' + bad.join(' · ') +
+      '. متبعتش الملف ده. شغّل الأداة التانية سجّل-بياناتك.hta، أو كلّم المسؤول.';
+    document.querySelector('main').insertBefore(warn, document.querySelector('main').children[1]);
+  }
 
   var sel = document.getElementById('court');
   var otherWrap = document.getElementById('otherWrap');
@@ -221,7 +247,7 @@
       if (!/^01[0-9]{9}$/.test(phone)) { show('صف ' + (i + 1) + ': رقم الواتساب لازم 11 رقم ويبدأ بـ 01.', false); rows[i].querySelector('.p-phone').focus(); return; }
       people.push({ name: name, phone: phone });
     }
-    if (!F.ip) { show('آي بي الجهاز فاضي — اتأكد إن الجهاز متوصل بالشبكة، أو كلّم المسؤول.', false); return; }
+    if (!F.ip || !validIp(F.ip) || virtualIp(F.ip)) { show('آي بي الجهاز مش مظبوط — شغّل الأداة التانية سجّل-بياناتك.hta أو كلّم المسؤول.', false); return; }
 
     var names = [];
     var when = isoNow();
