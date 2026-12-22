@@ -894,6 +894,7 @@ final class AdminView {
               .append("<td>").append(label).append("</td>")
               .append("<td>").append(esc(str(row.get("reason")))).append("</td>")
               .append("</tr>\n");
+            if ("tampered".equals(status)) sb.append(tamperDetail(row));
         }
         sb.append("</tbody></table></div>\n");
         sb.append("<div class=\"modal-actions\"><a class=\"btn\" href=\"/admin\">رجوع للوحة الإدارة</a>")
@@ -913,6 +914,44 @@ final class AdminView {
                     + "اتعدّل</span>";
         }
         return "<span class=\"pill off\" title=\"ملف من نسخة قديمة من الأداة، مفيش توقيع\">بدون توقيع</span>";
+    }
+
+    /** What the edited file claims, so the admin sees which value was changed and to what. */
+    private static String tamperDetail(Map<String, Object> row) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("<tr><td colspan=\"6\" style=\"background:#FDF3F1;border-bottom:1px solid #E4B4A8;padding:10px\">")
+          .append("<div style=\"color:#8B2500;font-size:12.5px;margin-bottom:6px\">")
+          .append("القيم اللي جوه الملف المعدّل — للمراجعة بس، مش موثوقة ومش هتتسجّل:")
+          .append("</div><table style=\"width:100%;border-collapse:collapse;font-size:12.5px\"><tbody>");
+        String[][] pairs = {
+                {"المحكمة / الجهة", "court"},
+                {"الكمبيوتر", "computer"},
+                {"آي بي الجهاز", "ip"},
+                {"بوابة الشبكة", "gateway"},
+                {"MAC الكارت", "mac"},
+                {"كارت الشبكة", "adapter"},
+                {"ويندوز", "windows"},
+                {"وقت القراءة", "taken"}
+        };
+        for (String[] pair : pairs) {
+            String value = str(row.get(pair[1]));
+            if (value.isEmpty()) continue;
+            sb.append("<tr><td style=\"width:32%;color:#7a7466;padding:2px 4px\">").append(esc(pair[0]))
+              .append("</td><td class=\"mono\" style=\"direction:ltr;text-align:left;padding:2px 4px\">")
+              .append(esc(value)).append("</td></tr>");
+        }
+        String found = str(row.get("sigFound"));
+        String expected = str(row.get("sigExpected"));
+        if (!found.isEmpty() || !expected.isEmpty()) {
+            sb.append("<tr><td style=\"color:#7a7466;padding:2px 4px\">التوقيع الموجود</td>")
+              .append("<td class=\"mono\" style=\"direction:ltr;text-align:left;word-break:break-all;padding:2px 4px\">")
+              .append(esc(found)).append("</td></tr>")
+              .append("<tr><td style=\"color:#7a7466;padding:2px 4px\">التوقيع الصح</td>")
+              .append("<td class=\"mono\" style=\"direction:ltr;text-align:left;word-break:break-all;padding:2px 4px\">")
+              .append(esc(expected)).append("</td></tr>");
+        }
+        sb.append("</tbody></table></td></tr>\n");
+        return sb.toString();
     }
 
     // ------------------------------------------------------------------ utils

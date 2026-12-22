@@ -46,7 +46,7 @@ import java.util.zip.ZipOutputStream;
  */
 public final class App {
 
-    static final String VERSION = "1.7.0";
+    static final String VERSION = "1.7.1";
 
     private static Db db;
     private static NetInfo net;
@@ -694,7 +694,11 @@ public final class App {
             int fileDuplicate = 0;
             ToolFile parsed = ToolFile.parse(name, bytes);
             if (parsed.tampered) {
-                outcomes.add(outcome(name, parsed.court, "", "", "tampered", parsed.error));
+                if (parsed.people.isEmpty()) {
+                    outcomes.add(tamperedRow(name, parsed, null));
+                } else {
+                    for (ToolFile.Person person : parsed.people) outcomes.add(tamperedRow(name, parsed, person));
+                }
                 fileRejected++;
             } else if (!parsed.error.isEmpty()) {
                 outcomes.add(outcome(name, parsed.court, "", "", "rejected", parsed.error));
@@ -779,6 +783,25 @@ public final class App {
         System.out.println("[import] files=" + files.size() + "  added=" + added
                 + "  rejected=" + rejected + "  duplicate=" + duplicate);
         html(ctx, AdminView.importResult(Year.now().getValue(), outcomes, added, rejected, duplicate));
+    }
+
+    /**
+     * A file whose signature does not match: shown with the values it claims, so the admin can see
+     * what was changed, and never stored as a registration.
+     */
+    private static Map<String, Object> tamperedRow(String file, ToolFile parsed, ToolFile.Person person) {
+        Map<String, Object> row = outcome(file, parsed.court,
+                person == null ? "" : person.name, person == null ? "" : person.phone, "tampered", parsed.error);
+        row.put("computer", parsed.computer);
+        row.put("ip", parsed.deviceIp);
+        row.put("gateway", parsed.gateway);
+        row.put("mac", parsed.mac);
+        row.put("adapter", parsed.adapter);
+        row.put("windows", parsed.windows);
+        row.put("taken", parsed.taken);
+        row.put("sigFound", parsed.signatureFound);
+        row.put("sigExpected", parsed.signatureExpected);
+        return row;
     }
 
     /** How the file's signature stood: good, missing (the older tool), or edited. */

@@ -51,6 +51,9 @@ final class ToolFile {
     boolean signed = false;
     /** True when the signature did not match: the file was edited after the tool wrote it. */
     boolean tampered = false;
+    /** The signature the file carries, and the one this build expects for its payload. */
+    String signatureFound = "";
+    String signatureExpected = "";
     String court = "";
     String computer = "";
     String deviceIp = "";
@@ -78,16 +81,18 @@ final class ToolFile {
                 return out;
             }
             out.signed = true;
-            if (!hmacHex(encoded).equalsIgnoreCase(signature)) {
+            out.signatureFound = signature;
+            out.signatureExpected = hmacHex(encoded);
+            if (!out.signatureExpected.equalsIgnoreCase(signature)) {
+                // Still decode it: the admin has to see what the file claims, to know what changed.
                 out.tampered = true;
                 out.error = "الملف اتعدّل — التوقيع مش مطابق.";
-                return out;
             }
             try {
                 body = new String(Base64.getDecoder().decode(encoded), StandardCharsets.UTF_8);
             } catch (RuntimeException e) {
-                out.error = "الملف اتعدّل — البيانات جواه مش صالحة.";
                 out.tampered = true;
+                out.error = "الملف اتعدّل — البيانات جواه مش صالحة.";
                 return out;
             }
         }
@@ -142,9 +147,11 @@ final class ToolFile {
         if (out.court.isEmpty() && !base.isEmpty()) out.court = parts[0].trim().replace('-', ' ');
         if (out.computer.isEmpty() && parts.length >= 4 && !parts[1].trim().isEmpty()) out.computer = parts[1].trim();
 
-        if (out.court.isEmpty()) out.error = "الملف مش فيه اسم المحكمة أو الجهة.";
-        else if (out.people.isEmpty()) out.error = "الملف مش فيه أي موظف.";
-        else if (out.taken.isEmpty()) out.error = "الملف مش فيه وقت القراءة، فمش ممكن أعرف هو مكرر ولا لأ.";
+        if (!out.tampered) {
+            if (out.court.isEmpty()) out.error = "الملف مش فيه اسم المحكمة أو الجهة.";
+            else if (out.people.isEmpty()) out.error = "الملف مش فيه أي موظف.";
+            else if (out.taken.isEmpty()) out.error = "الملف مش فيه وقت القراءة، فمش ممكن أعرف هو مكرر ولا لأ.";
+        }
 
         for (Person person : out.people) {
             if (person.name.trim().length() < 2) person.error = "اسم الموظف فاضي أو قصير.";
