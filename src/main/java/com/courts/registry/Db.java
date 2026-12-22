@@ -159,7 +159,9 @@ public final class Db implements AutoCloseable {
     private static final List<Migration> MIGRATIONS = List.of(
             new Migration(1, "tables and indexes", Db::m001InitialSchema),
             new Migration(2, "courts.closed: a court closes after its first registration", Db::m002CourtClosed),
-            new Migration(3, "courts.hidden: hide a court from the registration dropdown", Db::m003CourtHidden));
+            new Migration(3, "courts.hidden: hide a court from the registration dropdown", Db::m003CourtHidden),
+            new Migration(4, "device_release: the admin can let one machine register again", Db::m004DeviceRelease),
+            new Migration(5, "settings: the update-mode switch", Db::m005Settings));
 
     /** The schema this build expects. */
     public static int schemaVersion() {
@@ -183,6 +185,22 @@ public final class Db implements AutoCloseable {
 
     private static void m003CourtHidden(Connection conn) throws SQLException {
         addColumnIfMissing(conn, "courts", "hidden", "INTEGER NOT NULL DEFAULT 0");
+    }
+
+    private static void m004DeviceRelease(Connection conn) throws SQLException {
+        try (Statement st = conn.createStatement()) {
+            st.execute("CREATE TABLE IF NOT EXISTS device_release ("
+                    + "device_ip TEXT PRIMARY KEY,"
+                    + "released_at TEXT NOT NULL)");
+        }
+    }
+
+    private static void m005Settings(Connection conn) throws SQLException {
+        try (Statement st = conn.createStatement()) {
+            st.execute("CREATE TABLE IF NOT EXISTS settings ("
+                    + "key TEXT PRIMARY KEY,"
+                    + "value TEXT NOT NULL)");
+        }
     }
 
     /**
@@ -660,6 +678,194 @@ public final class Db implements AutoCloseable {
                 }
             } catch (SQLException e) {
                 throw new IllegalStateException("could not read registration", e);
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- settings
+
+    public String setting(String key, String fallback) {
+        synchronized (lock) {
+            try (PreparedStatement ps = conn.prepareStatement("SELECT value FROM settings WHERE key = ?")) {
+                ps.setString(1, key);
+                try (ResultSet rs = ps.executeQuery()) {
+                    return rs.next() ? rs.getString(1) : fallback;
+                }
+            } catch (SQLException e) {
+                throw new IllegalStateException("could not read the setting " + key, e);
+            }
+        }
+    }
+
+    public void setSetting(String key, String value) {
+        synchronized (lock) {
+            try (PreparedStatement ps = conn.prepareStatement(
+                    "INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)")) {
+                ps.setString(1, key);
+                ps.setString(2, value);
+                ps.executeUpdate();
+            } catch (SQLException e) {
+                throw new IllegalStateException("could not write the setting " + key, e);
+            }
+        }
+    }
+
+    /** Update mode: while it is on, a registered machine opens the form again to fix its record. */
+    public boolean updateMode() {
+        return "1".equals(setting("update_mode", "0"));
+    }
+
+    public void setUpdateMode(boolean on) {
+        setSetting("update_mode", on ? "1" : "0");
+    }
+
+    // ------------------------------------------------------------- device block
+
+    /**
+     * A machine that already registered stays blocked: it cannot open the form and it cannot post
+     * one. The admin lifts it per record when he needs that machine to register again.
+     */
+    public boolean deviceReleased(String ip) {
+        if (ip == null || ip.isEmpty()) return false;
+        synchronized (lock) {
+            try (PreparedStatement ps = conn.prepareStatement(
+                    "SELECT 1 FROM device_release WHERE device_ip = ?")) {
+                ps.setString(1, ip);
+                try (ResultSet rs = ps.executeQuery()) {
+                    return rs.next();
+                }
+            } catch (SQLException e) {
+                throw new IllegalStateException("could not read the device release", e);
+            }
+        }
+    }
+
+    public void releaseDevice(String ip) {
+        if (ip == null || ip.isEmpty()) return;
+        synchronized (lock) {
+            try (PreparedStatement ps = conn.prepareStatement(
+                    "INSERT OR REPLACE INTO device_release (device_ip, released_at) VALUES (?, ?)")) {
+                ps.setString(1, ip);
+                ps.setString(2, java.time.OffsetDateTime.now().toString());
+                ps.executeUpdate();
+            } catch (SQLException e) {
+                throw new IllegalStateException("could not release the device", e);
+            }
+        }
+    }
+
+    /** After the machine registers again the block is back, so the release is spent. */
+    public void clearRelease(String ip) {
+        if (ip == null || ip.isEmpty()) return;
+        synchronized (lock) {
+            try (PreparedStatement ps = conn.prepareStatement(
+                    "DELETE FROM device_release WHERE device_ip = ?")) {
+                ps.setString(1, ip);
+                ps.executeUpdate();
+            } catch (SQLException e) {
+                throw new IllegalStateException("could not clear the device release", e);
+            }
+        }
+    }
+
+    public Set<String> releasedIps() {
+        synchronized (lock) {
+            Set<String> out = new java.util.LinkedHashSet<>();
+            try (Statement st = conn.createStatement();
+                 ResultSet rs = st.executeQuery("SELECT device_ip FROM device_release")) {
+                while (rs.next()) out.add(rs.getString(1));
+            } catch (SQLException e) {
+                throw new IllegalStateException("could not read the device releases", e);
+            }
+            return out;
+        }
+    }
+
+    /** Every row one machine made, oldest first. */
+    public List<Map<String, Object>> registrationsByDeviceIp(String ip) {
+        synchronized (lock) {
+            List<Map<String, Object>> out = new ArrayList<>();
+            if (ip == null || ip.isEmpty()) return out;
+            try (PreparedStatement ps = conn.prepareStatement(
+                    "SELECT * FROM registrations WHERE device_ip = ? ORDER BY id")) {
+                ps.setString(1, ip);
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) out.add(map(rs));
+                }
+            } catch (SQLException e) {
+                throw new IllegalStateException("could not read the device rows", e);
+            }
+            return out;
+        }
+    }
+
+    /**
+     * Update mode save: the rows this machine already has are updated in place, and a name it does
+     * not have yet is added to the same court. One transaction, so a failure leaves nothing behind.
+     * Each row is {name, nameKey, phone}.
+     */
+    public List<Map<String, Object>> applyDeviceUpdate(long courtId, String courtName, String deviceIp,
+                                                       String gateway, String createdAt, List<String[]> rows)
+            throws SQLException {
+        synchronized (lock) {
+            boolean previous = conn.getAutoCommit();
+            conn.setAutoCommit(false);
+            try {
+                for (String[] row : rows) {
+                    Long id = null;
+                    try (PreparedStatement ps = conn.prepareStatement(
+                            "SELECT id FROM registrations WHERE name_key = ? AND device_ip = ?")) {
+                        ps.setString(1, row[1]);
+                        ps.setString(2, deviceIp);
+                        try (ResultSet rs = ps.executeQuery()) {
+                            if (rs.next()) id = rs.getLong(1);
+                        }
+                    }
+                    if (id != null) {
+                        try (PreparedStatement ps = conn.prepareStatement(
+                                "UPDATE registrations SET employee_name = ?, phone = ? WHERE id = ?")) {
+                            ps.setString(1, row[0]);
+                            ps.setString(2, row[2]);
+                            ps.setLong(3, id);
+                            ps.executeUpdate();
+                        }
+                    } else {
+                        try (PreparedStatement ps = conn.prepareStatement(
+                                "INSERT INTO registrations (court_id, court_name, employee_name, name_key, phone,"
+                                        + " router_gateway, device_ip, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")) {
+                            ps.setLong(1, courtId);
+                            ps.setString(2, courtName);
+                            ps.setString(3, row[0]);
+                            ps.setString(4, row[1]);
+                            ps.setString(5, row[2]);
+                            ps.setString(6, gateway);
+                            ps.setString(7, deviceIp);
+                            ps.setString(8, createdAt);
+                            ps.executeUpdate();
+                        }
+                    }
+                }
+                conn.commit();
+            } catch (SQLException e) {
+                conn.rollback();
+                throw e;
+            } finally {
+                conn.setAutoCommit(previous);
+            }
+            return registrationsByDeviceIp(deviceIp);
+        }
+    }
+
+    /** One registration by its id, for the admin actions that work on a row. */
+    public Map<String, Object> registrationById(long id) {
+        synchronized (lock) {
+            try (PreparedStatement ps = conn.prepareStatement("SELECT * FROM registrations WHERE id = ?")) {
+                ps.setLong(1, id);
+                try (ResultSet rs = ps.executeQuery()) {
+                    return rs.next() ? map(rs) : null;
+                }
+            } catch (SQLException e) {
+                throw new IllegalStateException("could not read the registration", e);
             }
         }
     }

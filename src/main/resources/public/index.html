@@ -266,6 +266,8 @@
         </select>
       </div>
 
+      <p class="hint" id="modeNote" hidden></p>
+
       <div class="people" id="people"></div>
 
       <button id="addRow" type="button">+ إضافة موظف آخر لنفس المحكمة</button>
@@ -285,6 +287,20 @@
     </div>
   </section>
 
+  <section class="card" id="deviceCard" hidden>
+    <div class="done">
+      <div class="done-title">
+        <img class="done-icon" src="/assets/scales.png" alt="">
+        <h2>تم تسجيل محكمتك بالفعل</h2>
+      </div>
+      <p class="lead">الجهاز ده سجّل قبل كده، فمش هينفع تسجّل منه تاني.</p>
+      <table>
+        <tbody id="deviceBody"></tbody>
+      </table>
+      <p class="lead">لو محتاج تسجّل موظف تاني، كلّم المسؤول.</p>
+    </div>
+  </section>
+
   <section class="card" id="doneCard" hidden>
     <div class="done">
       <div class="done-title">
@@ -294,7 +310,7 @@
       <table>
         <tbody id="doneBody"></tbody>
       </table>
-      <button id="againBtn" type="button">تسجيل موظفين آخرين على نفس الجهاز</button>
+      <p class="lead">الجهاز ده خلص التسجيل. لو محتاج تسجّل موظف تاني، كلّم المسؤول.</p>
     </div>
   </section>
 
@@ -354,12 +370,15 @@
   var formCard = document.getElementById('formCard');
   var doneCard = document.getElementById('doneCard');
   var closedCard = document.getElementById('closedCard');
+  var deviceCard = document.getElementById('deviceCard');
+  var deviceBody = document.getElementById('deviceBody');
+  var updateMode = false;
+  var note = document.getElementById('modeNote');
   var doneBody = document.getElementById('doneBody');
   var courtSel = document.getElementById('court');
   var peopleBox = document.getElementById('people');
   var addRowBtn = document.getElementById('addRow');
   var saveBtn = document.getElementById('save');
-  var againBtn = document.getElementById('againBtn');
 
   var MAX_PEOPLE = 25;
   var rows = [];
@@ -383,12 +402,12 @@
 
   function setBusy(busy) {
     saveBtn.disabled = busy;
-    saveBtn.textContent = busy ? 'جاري الحفظ…' : 'حفظ';
+    saveBtn.textContent = busy ? 'جاري الحفظ…' : (updateMode ? 'تحديث البيانات' : 'حفظ');
     addRowBtn.disabled = busy;
   }
 
   /* ---------- صفوف الموظفين ---------- */
-  function addPerson(focus) {
+  function addPerson(focus, name, phone) {
     var wrap = document.createElement('div');
     wrap.className = 'person';
     wrap.innerHTML = ''
@@ -419,6 +438,11 @@
       else row.hint.textContent = 'الرقم مظبوط: 11 رقم.';
       row.el.classList.remove('bad');
     });
+    if (name) row.name.value = name;
+    if (phone) {
+      row.phone.value = phone;
+      row.phone.dispatchEvent(new Event('input'));
+    }
     row.name.addEventListener('input', function () { row.el.classList.remove('bad'); });
     row.remove.addEventListener('click', function () {
       if (rows.length === 1) return;
@@ -462,6 +486,84 @@
   }
 
   /* ---------- البيانات ---------- */
+  /* جهاز سجّل قبل كده: مفيش فورم ولا قائمة ولا أي حاجة تتبعت — كارت وبس. */
+  function loadDevice() {
+    var request = new XMLHttpRequest();
+    request.open('GET', '/api/device', true);
+    request.onreadystatechange = function () {
+      if (request.readyState !== 4) return;
+      var data = null;
+      if (request.status === 200) {
+        try { data = JSON.parse(request.responseText); } catch (e) { data = null; }
+      }
+      if (!data || !data.registered) {
+        loadCourts();
+        return;
+      }
+      var record = data.record || {};
+      if (data.updateMode) {
+        startUpdateMode(record, data.employees || []);
+        return;
+      }
+      deviceBody.innerHTML = '';
+      var lines = [['المحكمة', record.court]];
+      if (record.count > 1) lines.push(['عدد الموظفين المسجلين', String(record.count)]);
+      else lines.push(['الموظف', record.employee]);
+      lines.push(['وقت التسجيل', prettyWhen(record.created_at)]);
+      for (var i = 0; i < lines.length; i++) {
+        if (!lines[i][1]) continue;
+        var tr = document.createElement('tr');
+        var th = document.createElement('th');
+        th.textContent = lines[i][0];
+        var td = document.createElement('td');
+        td.textContent = lines[i][1];
+        tr.appendChild(th);
+        tr.appendChild(td);
+        deviceBody.appendChild(tr);
+      }
+      formCard.hidden = true;
+      doneCard.hidden = true;
+      closedCard.hidden = true;
+      deviceCard.hidden = false;
+      scrollToElement(deviceCard);
+    };
+    request.send();
+  }
+
+  /* وضع التحديث: نفس الفورم بس متعبّي ببيانات الجهاز، والمحكمة ثابتة، والحفظ بيعدّل السجل. */
+  function startUpdateMode(record, employees) {
+    updateMode = true;
+    while (courtSel.options.length > 1) courtSel.remove(1);
+    var option = document.createElement('option');
+    option.value = String(record.court_id);
+    option.textContent = record.court || '';
+    courtSel.appendChild(option);
+    courtSel.value = String(record.court_id);
+    courtSel.disabled = true;
+
+    for (var i = 0; i < rows.length; i++) {
+      if (rows[i].el.parentNode) rows[i].el.parentNode.removeChild(rows[i].el);
+    }
+    rows = [];
+    if (employees.length) {
+      for (var j = 0; j < employees.length; j++) {
+        addPerson(false, employees[j].name, employees[j].phone);
+      }
+    } else {
+      addPerson(false);
+    }
+    saveBtn.textContent = 'تحديث البيانات';
+    if (note) {
+      note.hidden = false;
+      note.textContent = 'وضع التحديث شغّال: البيانات اللي تحت متسجّلة باسم الجهاز ده. عدّل اللي محتاجه واحفظ.';
+    }
+    addRowBtn.style.display = '';
+    formCard.hidden = false;
+    doneCard.hidden = true;
+    closedCard.hidden = true;
+    deviceCard.hidden = true;
+  }
+
   function loadCourts() {
     var request = new XMLHttpRequest();
     request.open('GET', '/api/courts', true);
@@ -496,7 +598,7 @@
     request.send();
   }
 
-  function submit(confirmDevice) {
+  function submit() {
     var courtId = courtSel.value;
     if (!courtId) { notify(WARNING, 'اختر المحكمة الأول.'); courtSel.focus(); return; }
 
@@ -542,11 +644,8 @@
         return;
       }
       if (body.code === 'device_registered') {
-        confirmDialog(
-          body.message || 'الجهاز ده مسجّل قبل كده باسم موظف تاني. تحب تسجّل على نفس الجهاز؟',
-          'تأكيد التسجيل',
-          function () { submit(true); }
-        );
+        notify(ERROR, body.message || 'الجهاز ده سجّل قبل كده. كلّم المسؤول.');
+        loadDevice();
         return;
       }
       if (body.code === 'court_closed' || body.code === 'court_hidden') {
@@ -560,7 +659,7 @@
     request.send(JSON.stringify({
       courtId: Number(courtId),
       employees: people,
-      confirmDevice: !!confirmDevice
+      update: updateMode
     }));
   }
 
@@ -633,22 +732,9 @@
     scrollToElement(doneCard);
   }
 
-  function resetForNext() {
-    for (var i = 0; i < rows.length; i++) {
-      if (rows[i].el.parentNode) rows[i].el.parentNode.removeChild(rows[i].el);
-    }
-    rows = [];
-    addPerson(false);
-    doneCard.hidden = true;
-    formCard.hidden = false;
-    addRowBtn.style.display = '';
-    rows[0].name.focus();
-    scrollToElement(formCard);
-  }
-
   form.addEventListener('submit', function (event) {
     event.preventDefault();
-    submit(false);
+    submit();
   });
   addRowBtn.addEventListener('click', function () {
     if (rows.length >= MAX_PEOPLE) {
@@ -657,10 +743,9 @@
     }
     addPerson(true);
   });
-  againBtn.addEventListener('click', resetForNext);
 
   addPerson(false);
-  loadCourts();
+  loadDevice();
 })();
 </script>
 </body>

@@ -7,7 +7,7 @@ public final class RegisterRequest {
     public Long courtId;
     public String name;
     public String phone;
-    public Boolean confirmDevice;
+    public Boolean update;
     public List<Person> employees;
 
     public static final class Person {

@@ -2,6 +2,7 @@ package com.courts.registry;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * The admin page: a password screen and, behind it, the table of registrations.
@@ -52,6 +53,8 @@ final class AdminView {
                        List<Map<String, Object>> rows,
                        List<Map<String, Object>> courts,
                        Map<String, Object> summary,
+                       Set<String> releasedIps,
+                       boolean updateMode,
                        String qName, String qPhone, Long courtId,
                        int filtered, int total, int pageNo, int pageSize,
                        String message) {
@@ -66,6 +69,23 @@ final class AdminView {
         sb.append("<form method=\"post\" action=\"/admin/logout\" class=\"logout\">")
           .append("<button class=\"btn ghost\" type=\"submit\">خروج</button></form>\n");
         sb.append("</div>\n<div class=\"rule\"></div>\n");
+
+        sb.append("<div class=\"updmode ").append(updateMode ? "on" : "off").append("\">")
+          .append("<span class=\"updlabel\">وضع التحديث</span>")
+          .append("<span class=\"pill ").append(updateMode ? "on" : "off").append("\">")
+          .append(updateMode ? "شغّال" : "مقفول").append("</span>")
+          .append("<span class=\"updnote\">")
+          .append(updateMode
+                  ? "الموظف اللي جهازه سجّل قبل كده بيفتح الفورم تاني متعبّي ببياناته، والحفظ بيعدّل سجله."
+                  : "الموظف اللي جهازه سجّل قبل كده بيشوف كارت «تم تسجيل محكمتك بالفعل» ومفيش فورم.")
+          .append("</span>")
+          .append("<form method=\"post\" action=\"/admin/update-mode\">")
+          .append("<input type=\"hidden\" name=\"value\" value=\"").append(updateMode ? "0" : "1").append("\">")
+          .append("<input type=\"hidden\" name=\"back\" value=\"")
+          .append(esc(queryString(qName, qPhone, courtId, pageSize))).append("\">")
+          .append("<button class=\"btn small\" type=\"submit\">")
+          .append(updateMode ? "اقفل وضع التحديث" : "افتح وضع التحديث").append("</button>")
+          .append("</form></div>\n");
 
         sb.append("<div class=\"summary\">")
           .append(scard("المحاكم المسجّلة", str(summary.get("courtsRegistered"))
@@ -143,8 +163,16 @@ final class AdminView {
             sb.append("<td class=\"mono\">").append(orDash(deviceIp)).append("</td>");
             sb.append("<td class=\"mono\">").append(orDash(gateway)).append("</td>");
             sb.append("<td class=\"mono when\">").append(esc(prettyWhen(createdAt))).append("</td>");
+            boolean deviceReleased = !deviceIp.isEmpty() && releasedIps.contains(deviceIp);
             sb.append("<td class=\"tools\">")
               .append("<button type=\"button\" class=\"mini\" data-view>عرض</button>")
+              .append(deviceIp.isEmpty() ? ""
+                      : (deviceReleased
+                      ? "<span class=\"pill on\" title=\"الجهاز ده مسموح له يسجّل تاني\">الجهاز مفتوح</span>"
+                      : "<form method=\"post\" action=\"/admin/device\">"
+                        + "<input type=\"hidden\" name=\"id\" value=\"" + id + "\">"
+                        + "<input type=\"hidden\" name=\"back\" value=\"" + esc(query) + "\">"
+                        + "<button class=\"mini\" type=\"submit\">فتح الجهاز</button></form>"))
               .append("<button type=\"button\" class=\"mini edit\" data-edit>تعديل</button>")
               .append("<button type=\"button\" class=\"mini danger\" data-delete>حذف</button>")
               .append("</td>");
@@ -441,6 +469,12 @@ final class AdminView {
             + ".courts-counts{font-size:13px;font-weight:700;color:var(--olive);background:var(--cream);"
             + "border:1px solid var(--cream-line);border-radius:20px;padding:2px 12px}"
             + ".courts-note{margin:0 0 12px;font-size:12.5px;color:var(--muted);line-height:1.8}"
+            + ".updmode{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 12px;"
+            + "padding:9px 14px;border-radius:12px;border:1px solid var(--cream-line);background:var(--cream)}"
+            + ".updmode.on{background:#F2F5E6;border-color:#CBD3A8}"
+            + ".updlabel{font-size:13.5px;font-weight:700;color:var(--ink)}"
+            + ".updnote{font-size:12.5px;color:var(--muted);flex:1 1 320px}"
+            + ".updmode form{margin:0}"
             + ".summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin:0 0 12px}"
             + ".scard{background:var(--cream);border:1px solid var(--cream-line);border-radius:12px;padding:9px 14px;"
             + "display:flex;flex-direction:column;gap:2px}"
@@ -558,6 +592,10 @@ final class AdminView {
             + "court_has_records:['المحكمة فيها تسجيلات، فمش هينفع تتحذف. اقفلها أو أخفيها بدل الحذف.',3],"
             + "court_noname:['اكتب اسم المحكمة الأول.',3],"
             + "court_reload_failed:['تعذرت قراءة ملف المحاكم، راجع الملف وحاول تاني.',3],"
+            + "device_released:['تم فتح الجهاز، يقدر يسجّل منه تاني.',1],"
+            + "device_norelease:['التسجيل ده مفيهوش آي بي جهاز، فمفيش جهاز يتفتح.',3],"
+            + "update_mode_on:['وضع التحديث اتفتح: الأجهزة اللي سجّلت هتشوف الفورم متعبّي ببياناتها.',1],"
+            + "update_mode_off:['وضع التحديث اتقفل: الأجهزة اللي سجّلت هتشوف كارت «تم تسجيل محكمتك بالفعل».',1],"
             + "invalid:['البيانات مش صحيحة، راجع الاسم والرقم.',3],"
             + "dup_name:['الاسم مسجّل بالفعل لموظف تاني.',3],dup_phone:['رقم الواتساب مسجّل بالفعل.',3],notfound:['التسجيل مش موجود، حدّث الصفحة.',3]};\n"
             + "  if(msg.indexOf('court_reloaded')===0){\n"

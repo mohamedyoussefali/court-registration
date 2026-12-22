@@ -38,7 +38,7 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public final class App {
 
-    static final String VERSION = "1.3.0";
+    static final String VERSION = "1.4.0";
 
     private static Db db;
     private static NetInfo net;
@@ -108,6 +108,7 @@ public final class App {
         app.get("/health", ctx -> ctx.result("ok"));
         app.get("/assets/{file}", App::asset);
         app.get("/api/courts", ctx -> ctx.json(Collections.singletonMap("courts", db.openCourts())));
+        app.get("/api/device", App::deviceState);
         app.post("/api/register", App::register);
         app.get("/api/records.csv", App::recordsCsv);
 
@@ -118,6 +119,8 @@ public final class App {
         app.post("/admin/update", App::adminUpdate);
         app.post("/admin/delete", App::adminDelete);
         app.post("/admin/court", App::adminCourt);
+        app.post("/admin/device", App::adminDevice);
+        app.post("/admin/update-mode", App::adminUpdateMode);
 
         app.start("0.0.0.0", port);
         banner(port, dbFile, seed, courtCount, adminPassword);
@@ -140,6 +143,10 @@ public final class App {
             return;
         }
 
+        if (Boolean.TRUE.equals(req.update)) {
+            handleUpdate(ctx, req);
+            return;
+        }
         if (req.courtId == null) {
             fail(ctx, 400, "court_required", "اختر المحكمة الأول.");
             return;
@@ -226,19 +233,20 @@ public final class App {
             }
         }
 
+        // One registration per machine, and it is a real block: the page is replaced by the
+        // «already registered» card and a direct post from that machine is refused here.
         String ip = clientIp(ctx);
         Map<String, Object> onDevice = ip.isEmpty() ? null : db.registrationByDeviceIp(ip);
-        boolean confirmed = Boolean.TRUE.equals(req.confirmDevice);
-        if (onDevice != null && !confirmed) {
+        if (onDevice != null && !db.deviceReleased(ip)) {
             Map<String, Object> body = new LinkedHashMap<>();
             body.put("ok", false);
             body.put("code", "device_registered");
             body.put("existingName", onDevice.get("employee_name"));
             body.put("existingCourt", onDevice.get("court_name"));
             body.put("existingAt", onDevice.get("created_at"));
-            body.put("message", "الجهاز ده مسجّل قبل كده باسم «" + onDevice.get("employee_name")
+            body.put("message", "الجهاز ده سجّل قبل كده («" + onDevice.get("employee_name")
                     + "» في «" + onDevice.get("court_name")
-                    + "». لو الموظف مختلف فعلًا، اضغط تأكيد التسجيل على نفس الجهاز.");
+                    + "»). مش هينفع تسجّل من الجهاز ده تاني؛ كلّم المسؤول لو محتاج.");
             ctx.status(409).json(body);
             return;
         }
@@ -254,6 +262,7 @@ public final class App {
             if (batch) {
                 List<Map<String, Object>> records = db.insertBatch(req.courtId, courtName, valid,
                         emptyToNull(gateway), emptyToNull(ip), createdAt);
+                if (!ip.isEmpty()) db.clearRelease(ip);
                 Map<String, Object> body = new LinkedHashMap<>();
                 body.put("ok", true);
                 body.put("records", records);
@@ -263,6 +272,7 @@ public final class App {
                 String[] person = valid.get(0);
                 Map<String, Object> record = db.insert(req.courtId, courtName, person[0], person[1], person[2],
                         emptyToNull(gateway), emptyToNull(ip), createdAt);
+                if (!ip.isEmpty()) db.clearRelease(ip);
                 Map<String, Object> body = new LinkedHashMap<>();
                 body.put("ok", true);
                 body.put("record", record);
@@ -460,7 +470,8 @@ public final class App {
         int pages = Math.max(1, (int) Math.ceil(filtered / (double) size));
         int pageNo = Math.min(Math.max(1, intOrNull(ctx.queryParam("page"), 1)), pages);
         List<Map<String, Object>> rows = db.search(nameKey, phone, courtId, size, (pageNo - 1) * size);
-        html(ctx, AdminView.page(year, rows, db.courtsWithStatus(), db.summary(),
+        html(ctx, AdminView.page(year, rows, db.courtsWithStatus(), db.summary(), db.releasedIps(),
+                db.updateMode(),
                 q == null ? "" : q, phone == null ? "" : phone, courtId,
                 filtered, total, pageNo, size, trimOrNull(ctx.queryParam("msg"))));
     }
@@ -567,6 +578,154 @@ public final class App {
     }
 
     /**
+     * What this machine sees on load. Three states:
+     *  - nothing yet: the normal form;
+     *  - already registered, update mode off: the «already registered» card, no form;
+     *  - already registered, update mode on: the form again, filled with this machine's own record.
+     */
+    private static void deviceState(Context ctx) {
+        String ip = clientIp(ctx);
+        List<Map<String, Object>> rows = ip.isEmpty() ? new ArrayList<>() : db.registrationsByDeviceIp(ip);
+        boolean blocked = !rows.isEmpty() && !db.deviceReleased(ip);
+        boolean updateMode = db.updateMode();
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("registered", blocked);
+        body.put("updateMode", updateMode);
+        if (!rows.isEmpty()) {
+            Map<String, Object> first = rows.get(0);
+            Map<String, Object> out = new LinkedHashMap<>();
+            out.put("court", first.get("court_name"));
+            out.put("court_id", first.get("court_id"));
+            out.put("employee", first.get("employee_name"));
+            out.put("created_at", first.get("created_at"));
+            out.put("count", rows.size());
+            body.put("record", out);
+        }
+        if (blocked && updateMode) {
+            List<Map<String, Object>> people = new ArrayList<>();
+            for (Map<String, Object> row : rows) {
+                Map<String, Object> person = new LinkedHashMap<>();
+                person.put("name", row.get("employee_name"));
+                person.put("phone", row.get("phone"));
+                people.add(person);
+            }
+            body.put("employees", people);
+        }
+        ctx.json(body);
+    }
+
+    /**
+     * Update mode save: this machine's own rows are updated in place, a new name is added to the
+     * same court, and the name and phone rules still hold everywhere. Nothing here can create a
+     * second record for the same machine: the rows are found by name among its own records.
+     */
+    private static void handleUpdate(Context ctx, RegisterRequest req) {
+        if (!db.updateMode()) {
+            fail(ctx, 409, "update_closed",
+                    "وضع التحديث مقفول دلوقتي. كلّم المسؤول لو محتاج تعدّل بياناتك.");
+            return;
+        }
+        String ip = clientIp(ctx);
+        List<Map<String, Object>> existing = db.registrationsByDeviceIp(ip);
+        if (existing.isEmpty()) {
+            fail(ctx, 409, "device_not_registered",
+                    "الجهاز ده مفيهوش تسجيل، فمفيش حاجة تتعدّل. سجّل من الأول.");
+            return;
+        }
+
+        boolean batch = req.employees != null && !req.employees.isEmpty();
+        List<RegisterRequest.Person> people = new ArrayList<>();
+        if (batch) {
+            people.addAll(req.employees);
+        } else {
+            RegisterRequest.Person one = new RegisterRequest.Person();
+            one.name = req.name;
+            one.phone = req.phone;
+            people.add(one);
+        }
+        if (people.size() > MAX_BATCH) {
+            fail(ctx, 400, "too_many", "أقصى عدد موظفين في المرة الواحدة " + MAX_BATCH + ".");
+            return;
+        }
+
+        Map<String, Long> ownIds = new LinkedHashMap<>();
+        for (Map<String, Object> row : existing) {
+            // the key is derived from the name the same way the unique index does it
+            ownIds.put(Validation.nameKey(str(row.get("employee_name"))), ((Number) row.get("id")).longValue());
+        }
+
+        List<String[]> valid = new ArrayList<>();
+        for (int i = 0; i < people.size(); i++) {
+            RegisterRequest.Person person = people.get(i);
+            String name = Validation.displayName(person == null ? null : person.name);
+            if (name == null) {
+                rowFail(ctx, 400, "name_invalid", batch, i,
+                        "اكتب اسم الموظف (حرفين على الأقل، وأقل من 80 حرف).", null);
+                return;
+            }
+            String phone = Validation.phone(person.phone);
+            if (phone == null) {
+                rowFail(ctx, 400, "phone_invalid", batch, i,
+                        "رقم الواتساب لازم يكون 11 رقم بالظبط، أرقام إنجليزي من غير مسافات.", name);
+                return;
+            }
+            String nameKey = Validation.nameKey(name);
+            for (int j = 0; j < valid.size(); j++) {
+                String[] earlier = valid.get(j);
+                if (earlier[1].equals(nameKey)) {
+                    rowFail(ctx, 409, "duplicate_name", batch, i,
+                            "الاسم «" + name + "» مكرر في نفس الطلب مع الصف " + (j + 1) + ".", name);
+                    return;
+                }
+                if (earlier[2].equals(phone)) {
+                    rowFail(ctx, 409, "duplicate_phone", batch, i,
+                            "رقم الواتساب " + phone + " مكرر في نفس الطلب مع الصف " + (j + 1) + ".", name);
+                    return;
+                }
+            }
+            // The name may only be one of this machine's own, otherwise it is someone else's.
+            if (!ownIds.containsKey(nameKey)) {
+                Map<String, Object> other = db.registrationByNameKey(nameKey);
+                if (other != null) {
+                    rowFail(ctx, 409, "duplicate_name", batch, i,
+                            "الاسم «" + name + "» مسجّل بالفعل في «" + other.get("court_name") + "».", name);
+                    return;
+                }
+            }
+            // The phone may stay on the row being updated, but it may not move to another row.
+            Map<String, Object> samePhone = db.registrationByPhone(phone);
+            if (samePhone != null) {
+                long owner = ((Number) samePhone.get("id")).longValue();
+                Long mine = ownIds.get(nameKey);
+                if (mine == null || owner != mine) {
+                    rowFail(ctx, 409, "duplicate_phone", batch, i,
+                            "رقم الواتساب " + phone + " مسجّل بالفعل باسم «"
+                                    + samePhone.get("employee_name") + "».", name);
+                    return;
+                }
+            }
+            valid.add(new String[]{name, nameKey, phone});
+        }
+
+        long courtId = ((Number) existing.get(0).get("court_id")).longValue();
+        String courtName = str(existing.get(0).get("court_name"));
+        NetInfo.Lookup netLookup = net.lookup(ip);
+        try {
+            List<Map<String, Object>> records = db.applyDeviceUpdate(courtId, courtName, ip,
+                    emptyToNull(netLookup.gateway), OffsetDateTime.now().toString(), valid);
+            Map<String, Object> body = new LinkedHashMap<>();
+            body.put("ok", true);
+            body.put("updated", true);
+            body.put("records", records);
+            body.put("count", records.size());
+            ctx.json(body);
+        } catch (Exception e) {
+            fail(ctx, 409, "update_failed",
+                    "تعذر حفظ التعديل، في تعارض في الاسم أو الرقم. راجع البيانات وحاول تاني.");
+        }
+    }
+
+    /**
      * Every change to the court list, from the admin page: open or close a court for registration,
      * show or hide it in the dropdown, add, rename, delete, and re-read courts.csv.
      */
@@ -622,6 +781,41 @@ public final class App {
             message = "notfound";
         }
         redirectBack(ctx, ctx.formParam("back"), message);
+    }
+
+    /** Lets one machine register again, chosen from a record it already made. */
+    private static void adminDevice(Context ctx) {
+        if (!isAdmin(ctx)) {
+            ctx.redirect("/admin");
+            return;
+        }
+        long id = longOrNull(ctx.formParam("id"), -1);
+        Map<String, Object> record = id <= 0 ? null : db.registrationById(id);
+        String message;
+        if (record == null) {
+            message = "notfound";
+        } else {
+            String ip = str(record.get("device_ip")).trim();
+            if (ip.isEmpty()) {
+                message = "device_norelease";
+            } else {
+                db.releaseDevice(ip);
+                message = "device_released";
+            }
+        }
+        redirectBack(ctx, ctx.formParam("back"), message);
+    }
+
+    /** The switch that opens the form again on machines that already registered. */
+    private static void adminUpdateMode(Context ctx) {
+        if (!isAdmin(ctx)) {
+            ctx.redirect("/admin");
+            return;
+        }
+        String value = ctx.formParam("value");
+        boolean on = "1".equals(value);
+        db.setUpdateMode(on);
+        redirectBack(ctx, ctx.formParam("back"), on ? "update_mode_on" : "update_mode_off");
     }
 
     /** A court name typed in the admin page: trimmed, length-checked, null when unusable. */
