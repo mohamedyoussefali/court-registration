@@ -155,9 +155,13 @@ java -jar court-registration.jar --port 8080
 - **الأسماء والأرقام مايتكرروش داخل نفس الطلب كمان** — لو بعت 5 موظفين في مرة واحدة وفيهم اسم أو رقم مكرر، الطلب كله بيترفض.
 - **المحكمة بتتقفل أول ما يتسجل فيها موظف:** أول حفظ لأي محكمة بيشيلها من القائمة المنسدلة، فمش ممكن تتسجل مرتين بالغلط. لو كل المحاكم اتقفلت، الصفحة بتقول للموظف إن المحاكم كلها مسجّلة وكلّم المسؤول. المسؤول بيفتحها من صفحة الإدارة لو محتاج يضيف موظف تاني لنفس المحكمة، وبتتقفل تاني بعد الحفظ.
 - **المحكمة المخفية مش بتظهر خالص** في القائمة المنسدلة، حتى لو مفتوحة — دي للمحاكم اللي مش شغالة دلوقتي.
-- **الجهاز بيسجّل مرة واحدة:** أي جهاز (بآي بي الجهاز) سجّل قبل كده بيفتح الصفحة ويلاقي كارت **«تم تسجيل محكمتك بالفعل»** — مفيش فورم ولا قائمة محاكم ولا أي حاجة تتبعت. ولو حد حاول يبعت تسجيل من الجهاز ده مباشرة، السيرفر بيرفضه (409) مش بس بيخفيه.
-- **جهاز السيرفر نفسه:** لو جرّبت من نفس الجهاز اللي شغّال عليه البرنامج، `localhost:8080` وعنوان الجهاز في الشبكة هما نفس الجهاز — البرنامج بيعاملهم كجهاز واحد، فالحجب بيشتغل في الحالتين. وفي نافذة التشغيل بيظهر سطر `[device]` بيقول على أي عنوان اتعلق الحجب.
-- **فتح جهاز بعينه:** المسؤول يقدر يفتح جهاز واحد من صفحة الإدارة (زرار «فتح الجهاز» في صف تسجيله) لو محتاج الجهاز يسجّل تاني. أول ما الجهاز يسجّل تاني، الحجب بيرجع لوحده.
+- **الجهاز بيسجّل مرة واحدة:** المتصفح اللي سجّل قبل كده بيفتح الصفحة ويلاقي كارت **«تم تسجيل محكمتك بالفعل»** — مفيش فورم ولا قائمة محاكم ولا أي حاجة تتبعت. ولو حد حاول يبعت تسجيل من نفس المتصفح مباشرة، السيرفر بيرفضه (409) مش بس بيخفيه.
+- **إزاي البرنامج بيعرف الجهاز (من 1.5.3):** بكوكي اسمه `cr_dev` السيرفر بيحطه في المتصفح أول مرة، وبيتبعت مع كل طلب بعدها. **مش بآي بي الجهاز.** السبب: محكمة فيها أكتر من كمبيوتر وواصلة عن طريق راوتر واحد بتوصل للسيرفر بنفس الآي بي العام — لو الحجب بالآي بي، أول جهاز يسجّل كان بيحجب باقي أجهزة المحكمة. دلوقتي كل متصفح ليه توكن، وكل جهاز بيسجّل عادي.
+- **آي بي لوحده مش بيحجب حد:** لو اتسجل جهاز تاني من نفس الآي بي، السيرفر بيسجّله ويكتب في الكونسول `sameIp=1` كملاحظة بس. الحجب الحقيقي على التوكن.
+- **لو المتصفح بيمسح الكوكيز** (أو وضع التصفح المتخفي): التوكن بيضيع، والبرنامج بيعتبره جهاز جديد ويسمح بالتسجيل. ده مقصود — منع موظف حقيقي أسوأ من تسجيل مكرر، والتسجيل المكرر بيتشال من صفحة الإدارة.
+- **جهاز السيرفر نفسه:** نفس التوكن بيشتغل على `localhost` وعلى عنوان الجهاز في الشبكة، فالحجب بيشتغل في الحالتين.
+- **فتح جهاز بعينه:** المسؤول يقدر يفتح جهاز واحد من صفحة الإدارة (زرار «فتح الجهاز» في صف تسجيله) لو محتاج الجهاز يسجّل تاني. الفتح بيخص المتصفح ده لوحده — باقي الأجهزة على نفس الآي بي مش بتتأثر. أول ما الجهاز يسجّل تاني، الحجب بيرجع لوحده.
+- **الصفوف القديمة:** التسجيلات اللي اتكتبت قبل 1.5.3 ملهاش توكن، وبتتعامل معاملة «مسموح» — مش بتحجب حد.
 
 ---
 
@@ -202,7 +206,7 @@ sudo systemctl start court-registration
 
 الشكل الحالي للجداول **إصدار 5**، ومسجّل في جدول `schema_version` جوّه نفس الملف.
 
-- فيه لستة تغييرات مرقّمة بالترتيب جوّه الجرة: 1 الجداول والفهارس، 2 `courts.closed`، 3 `courts.hidden`، 4 جدول `device_release` (فتح جهاز بعينه)، 5 جدول `settings` (وضع التحديث). كل تشغيل بيبص على `schema_version` وبيطبّق اللي لسه ما اتطبّقش بس، بالترتيب، وكل واحد في معاملة لوحده (يا بيتطبّق كله يا مفيش حاجة).
+- فيه لستة تغييرات مرقّمة بالترتيب جوّه الجرة: 1 الجداول والفهارس، 2 `courts.closed`، 3 `courts.hidden`، 4 جدول `device_release` (فتح جهاز بعينه)، 5 جدول `settings` (وضع التحديث)، 6 عمود `registrations.device_token` وجدول `device_release_token` (هوية المتصفح). كل تشغيل بيبص على `schema_version` وبيطبّق اللي لسه ما اتطبّقش بس، بالترتيب، وكل واحد في معاملة لوحده (يا بيتطبّق كله يا مفيش حاجة).
 - لو البورت مشغول (8080 مثلًا)، البرنامج بياخد أول بورت فاضي بعده وبيقول كده في النافذة، وكل اللينكات والرسائل بتستخدم البورت اللي اشتغل فعلًا.
 - نافذة التشغيل بتطبع الإصدار وكل تغيير اتطبّق:
   ```
@@ -373,6 +377,7 @@ Java 11+ و Maven 3.8+.
 - **MAC addresses:** there are none. Neither the court's router MAC nor the employee's device MAC can be captured honestly from the server across a router, so both fields were removed from the page, the saved card, the admin table, the Excel export and the database schema rather than filled with something that looks right.
 - **Several employees in one visit:** the page sends `employees: [{name, phone}, ...]` for one court. The server validates every row and writes them in a single transaction: any duplicate name, duplicate phone or bad phone refuses the whole request with the row number and nothing is stored.
 - **The server's own gateway prints at startup**, in the same shape a court PC prints when it registers: `[net] gateway=10.230.152.1  from=WiFi 2 metric 35  (the server's own default route)`. The banner above it says the same thing, and the admin page shows the detected value under the manual override box.
+- **The device block keys on a per-browser token**, not on the client address: the server sets a `cr_dev` cookie on first contact and blocks only when that same token registers twice. Several PCs behind one NAT router share a public address, and keying on the address would refuse every one of them after the first. A shared address alone never blocks; the console notes it as `sameIp=N`. A browser that keeps no cookies is treated as a new device.
 - **A registration made on the server's own machine** arrives over loopback, so the stored device address is the machine's real LAN address (the default-route adapter's IPv4) instead of `127.0.0.1`; the console notes the substitution with `[device] storing …`. A genuine remote client is stored exactly as it arrived.
 - **Every lookup logs one line** to the console: the client address, the hops the trace returned, and the address chosen (or that none was).
 - **Database:** `<jar folder>/court-registration.db`, created on first run; `--data` / `DATA_DIR` moves it.
