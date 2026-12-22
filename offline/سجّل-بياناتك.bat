@@ -22,15 +22,6 @@ if exist "%ROOT%court-fixed.txt" (
     )
 )
 
-if not exist "%ROOT%courts.csv" (
-    echo.
-    echo   [x] ملف courts.csv مش موجود جنب الأداة.
-    echo       فكّ ضغط الحزمة كلها في فولدر واحد وشغّل الملف من جواه.
-    echo.
-    pause
-    exit /b 1
-)
-
 echo.
 echo   بقرا بيانات الجهاز ...
 echo.
@@ -130,9 +121,6 @@ set "WORK=%TEMP%\court-tool"
 if not exist "%WORK%" mkdir "%WORK%" >nul 2>nul
 copy /y "%ROOT%tool\form.html" "%WORK%\form.html" >nul
 
-> "%WORK%\courts.js" echo window.COURTS_TEXT = `
-type "%ROOT%courts.csv" >> "%WORK%\courts.js"
->> "%WORK%\courts.js" echo `;
 > "%WORK%\facts.js" echo window.FACTS = {computer:"%COMPUTERNAME%",ip:"%IFIP%",gateway:"%GW%",adapter:"%ADAPTER% %DESC%",mac:"%MAC%",windows:"%OS%",fixedCourt:"%FIXED%",courtNumber:"00"};
 
 start "" "%WORK%\form.html" >nul 2>nul
@@ -141,7 +129,7 @@ if errorlevel 1 goto console
 echo ============================================================
 echo   الصفحة اتفتحت في المتصفح.
 echo.
-echo   1) اختار المحكمة أو الجهة.
+echo   1) اكتب اسم المحكمة أو الجهة.
 echo   2) اكتب اسمك ورقم الواتساب (11 رقم).
 echo   3) لو الجهاز عليه أكتر من موظف: اضغط «+ موظف آخر» قبل الحفظ.
 echo   4) اضغط «حفظ وتنزيل الملفات».

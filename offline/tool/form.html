@@ -55,12 +55,8 @@
 
   <section class="card">
     <h2>بيانات الموظف</h2>
-    <label for="court">المحكمة / الجهة</label>
-    <select id="court"></select>
-    <div id="otherWrap" hidden>
-      <label for="other">اكتب اسم المحكمة أو الجهة</label>
-      <input id="other" type="text" maxlength="120" placeholder="مثال: مصلحة الشهر العقاري - فرع الدقي">
-    </div>
+    <label for="entity">اسم المحكمة / الجهة</label>
+    <input id="entity" type="text" maxlength="120" placeholder="اكتب اسم المحكمة أو الجهة بنفسك">
 
     <div id="people"></div>
     <div class="actions">
@@ -132,27 +128,6 @@
     document.querySelector('main').insertBefore(warn, document.querySelector('main').children[1]);
   }
 
-  var sel = document.getElementById('court');
-  var otherWrap = document.getElementById('otherWrap');
-  var otherInput = document.getElementById('other');
-  if (F.fixedCourt) {
-    var o = document.createElement('option'); o.value = F.fixedCourt; o.textContent = F.fixedCourt;
-    sel.appendChild(o); sel.value = F.fixedCourt; sel.disabled = true;
-  } else {
-    var blank = document.createElement('option'); blank.value = ''; blank.textContent = '— اختر المحكمة —';
-    sel.appendChild(blank);
-    courts.forEach(function (c) {
-      var o = document.createElement('option'); o.value = c; o.textContent = c; sel.appendChild(o);
-    });
-    var other = document.createElement('option'); other.value = '__other__'; other.textContent = 'جهة أخرى (اكتب الاسم)';
-    sel.appendChild(other);
-    if (courts.length === 0) { sel.value = '__other__'; otherWrap.hidden = false; }
-    sel.addEventListener('change', function () {
-      otherWrap.hidden = sel.value !== '__other__';
-      if (sel.value === '__other__') otherInput.focus();
-    });
-  }
-
   var peopleBox = document.getElementById('people');
   function addRow(name, phone) {
     var row = document.createElement('div');
@@ -219,9 +194,7 @@
   }
 
   function courtValue() {
-    if (sel.disabled) return sel.value.trim();
-    if (sel.value === '__other__') return otherInput.value.trim();
-    return sel.value.trim();
+    return document.getElementById('entity').value.trim();
   }
 
   function download(fileName, text) {
@@ -237,7 +210,7 @@
 
   document.getElementById('save').addEventListener('click', function () {
     var court = courtValue();
-    if (!court) { show('اختر المحكمة أو اكتب اسم الجهة الأول.', false); return; }
+    if (court.length < 3) { show('اكتب اسم المحكمة أو الجهة الأول.', false); return; }
     var rows = [].slice.call(peopleBox.querySelectorAll('.row'));
     var people = [];
     for (var i = 0; i < rows.length; i++) {

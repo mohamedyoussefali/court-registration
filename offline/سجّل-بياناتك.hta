@@ -67,12 +67,8 @@
 
   <div class="card">
     <h2>بيانات الموظف</h2>
-    <label for="court">المحكمة / الجهة</label>
-    <select id="court" onchange="CourtChanged()"></select>
-    <div id="otherWrap" style="display:none">
-      <label for="other">اكتب اسم المحكمة أو الجهة</label>
-      <input id="other" type="text" maxlength="120">
-    </div>
+    <label for="entity">اسم المحكمة / الجهة</label>
+    <input id="entity" type="text" maxlength="120" placeholder="اكتب اسم المحكمة أو الجهة بنفسك">
 
     <table class="people" id="peopleTable">
       <tr><th style="width:55%">اسم الموظف</th><th style="width:35%">رقم الواتساب</th><th></th></tr>
@@ -95,11 +91,7 @@
   <div class="foot">جميع الحقوق محفوظة © وزارة العدل</div>
 </div>
 
-<script language="JScript">
-// __COURTS__
-var COURTS = ["محكمة 1", "محكمة 2", "محكمة 3", "محكمة 4", "محكمة 5", "محكمة 6", "محكمة 7", "محكمة 8", "محكمة 9", "محكمة 10", "محكمة 11", "محكمة 12", "محكمة 13", "محكمة 14", "محكمة 15", "محكمة 16", "محكمة 17", "محكمة 18", "محكمة 19", "محكمة 20", "محكمة 21", "محكمة 22", "محكمة 23", "محكمة 24", "محكمة 25", "محكمة 26", "محكمة 27", "محكمة 28", "محكمة 29", "محكمة 30", "محكمة 31", "محكمة 32", "محكمة 33", "محكمة 34", "محكمة 35", "محكمة 36", "محكمة 37", "محكمة 38"];
-var FIXED_COURT = "";
-</script>
+
 
 <script language="VBScript">
 Dim gComputer, gAdapter, gIp, gGateway, gMac, gWindows, gFolder, gRowCount, gMetric
@@ -108,7 +100,7 @@ Sub Init()
     window.resizeTo 780, 720
     gRowCount = 0
     ReadFacts
-    FillCourts
+    document.getElementById("entity").focus
 End Sub
 
 ' ------------------------------------------------------------------ network
@@ -236,46 +228,6 @@ Function ToolFolder()
 End Function
 
 ' ------------------------------------------------------------------ the form
-Sub FillCourts()
-    Dim sel, i, o
-    Set sel = document.getElementById("court")
-    sel.options.length = 0
-    If FIXED_COURT <> "" Then
-        Set o = document.createElement("OPTION")
-        o.text = FIXED_COURT
-        o.value = FIXED_COURT
-        sel.add o
-        sel.value = FIXED_COURT
-        sel.disabled = True
-        Exit Sub
-    End If
-    Set o = document.createElement("OPTION")
-    o.text = "— اختر المحكمة —"
-    o.value = ""
-    sel.add o
-    For i = 0 To UBound(COURTS)
-        Set o = document.createElement("OPTION")
-        o.text = COURTS(i)
-        o.value = COURTS(i)
-        sel.add o
-    Next
-    Set o = document.createElement("OPTION")
-    o.text = "جهة أخرى (اكتب الاسم)"
-    o.value = "__other__"
-    sel.add o
-End Sub
-
-Sub CourtChanged()
-    Dim sel
-    Set sel = document.getElementById("court")
-    If sel.value = "__other__" Then
-        document.getElementById("otherWrap").style.display = "block"
-        document.getElementById("other").focus
-    Else
-        document.getElementById("otherWrap").style.display = "none"
-    End If
-End Sub
-
 Sub AddRow()
     Dim tbl, row, c1, c2, c3, n, p, b
     Set tbl = document.getElementById("peopleTable")
@@ -331,18 +283,12 @@ Function IsoNow()
 End Function
 
 Sub Save()
-    Dim sel, court, tbl, i, row, name, phone, made, fso, file, comp, num, idx, lines, ok, suffix, path
-    Dim courtSlug, empSlug, stampText, folderObj, f, pattern, msgLines, lastPath
-    Set sel = document.getElementById("court")
-    If sel.disabled Then
-        court = sel.value
-    ElseIf sel.value = "__other__" Then
-        court = Trim(document.getElementById("other").value)
-    Else
-        court = sel.value
-    End If
-    If court = "" Then
-        ShowMsg "اختار المحكمة أو اكتب اسم الجهة الأول.", False
+    Dim court, tbl, i, row, name, phone, made, fso, file, lines, path
+    Dim courtSlug, compSlug, empSlug, stampText, folderObj, f, pattern, msgLines, lastPath
+    court = Trim(document.getElementById("entity").value)
+    If Len(court) < 3 Then
+        ShowMsg "اكتب اسم المحكمة أو الجهة الأول.", False
+        document.getElementById("entity").focus
         Exit Sub
     End If
     If gIp = "" Then
