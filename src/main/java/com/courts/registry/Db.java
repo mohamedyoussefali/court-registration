@@ -1098,11 +1098,10 @@ public final class Db implements AutoCloseable {
             ps.setString(8, createdAt);
             ps.setString(9, deviceToken);
             ps.executeUpdate();
-            // A court closes as soon as it has a registration; the admin can reopen it.
-            try (PreparedStatement close = conn.prepareStatement("UPDATE courts SET closed = 1 WHERE id = ?")) {
-                close.setLong(1, courtId);
-                close.executeUpdate();
-            }
+            // A court stays open after a registration on purpose: one court can have two or three
+            // PCs behind one router, and every one of them registers its own employees. The guard
+            // against the same machine registering twice is the per-browser token, not the court.
+            // The admin closes a court by hand when that court is finished.
             long id;
             try (ResultSet keys = ps.getGeneratedKeys()) {
                 id = keys.next() ? keys.getLong(1) : -1L;

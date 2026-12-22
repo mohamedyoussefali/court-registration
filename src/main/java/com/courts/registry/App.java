@@ -38,7 +38,7 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public final class App {
 
-    static final String VERSION = "1.5.3";
+    static final String VERSION = "1.5.4";
 
     private static Db db;
     private static NetInfo net;

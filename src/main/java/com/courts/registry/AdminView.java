@@ -233,7 +233,7 @@ final class AdminView {
           .append("<span class=\"courts-counts\">مفتوحة ").append(open)
           .append(" · مغلقة ").append(closed)
           .append(" · مخفية ").append(hidden).append("</span></h2>")
-          .append("<p class=\"courts-note\">المحكمة بتتقفل أول ما يتسجل فيها موظف، فمابتفضلش في قائمة التسجيل. ")
+          .append("<p class=\"courts-note\">المحكمة بتفضل في قائمة التسجيل بعد ما يتسجل فيها موظف، عشان المحكمة اللي فيها أكتر من جهاز تسجّل من كل جهاز. ")
           .append("«في القائمة» معناها إنها ظاهرة للموظف في الاختيار؛ لو خفيتها مش هتظهر خالص. ")
           .append("كل حاجة في القائمة بتتعمل من هنا، والتغيير بيفضل بعد ما تقفل البرنامج وتفتحه تاني.</p>")
           .append("<div class=\"court-tools\">")
