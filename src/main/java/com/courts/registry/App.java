@@ -38,7 +38,7 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public final class App {
 
-    static final String VERSION = "1.5.2";
+    static final String VERSION = "1.5.3";
 
     private static Db db;
     private static NetInfo net;
@@ -50,6 +50,9 @@ public final class App {
 
     // ---- admin session state (in memory: a restart logs the admin out, nothing else changes)
     private static final String SESSION_COOKIE = "cr_admin";
+    /** Identifies one browser as one device. Set here, read back on every request. */
+    private static final String DEVICE_COOKIE = "cr_dev";
+    private static final long DEVICE_COOKIE_MS = 10L * 365L * 24L * 60L * 60L * 1000L;
     private static final long SESSION_MS = 12L * 60L * 60L * 1000L;   // 12 hours
     private static final int PAGE_SIZE = 50;
     private static final int MAX_FAILS = 10;                          // per IP
@@ -247,10 +250,11 @@ public final class App {
         // One registration per machine, and it is a real block: the page is replaced by the
         // «already registered» card and a direct post from that machine is refused here.
         String ip = clientIp(ctx);
-        List<String> keys = deviceKeys(ip);
-        Map<String, Object> onDevice = db.registrationByAnyDeviceIp(keys);
-        boolean blocked = onDevice != null && !db.deviceReleasedAny(keys);
-        logDevice("register", ip, keys, onDevice, blocked);
+        String token = deviceToken(ctx);
+        Map<String, Object> onDevice = db.registrationByToken(token);
+        boolean blocked = onDevice != null && !db.tokenReleased(token);
+        logDevice("register", ip, token, onDevice, blocked,
+                db.registrationsByAnyDeviceIp(deviceKeys(ip)).size());
         String stored = storedAddress(ip);
         if (!stored.equals(ip)) {
             System.out.println("[device] storing " + stored + " instead of " + ip
@@ -285,8 +289,9 @@ public final class App {
         try {
             if (batch) {
                 List<Map<String, Object>> records = db.insertBatch(req.courtId, courtName, valid,
-                        emptyToNull(gateway), emptyToNull(stored), createdAt);
+                        emptyToNull(gateway), emptyToNull(stored), createdAt, token);
                 if (!ip.isEmpty()) db.clearRelease(ip);
+                db.clearTokenRelease(token);
                 Map<String, Object> body = new LinkedHashMap<>();
                 body.put("ok", true);
                 body.put("records", records);
@@ -295,8 +300,9 @@ public final class App {
             } else {
                 String[] person = valid.get(0);
                 Map<String, Object> record = db.insert(req.courtId, courtName, person[0], person[1], person[2],
-                        emptyToNull(gateway), emptyToNull(stored), createdAt);
+                        emptyToNull(gateway), emptyToNull(stored), createdAt, token);
                 if (!ip.isEmpty()) db.clearRelease(ip);
+                db.clearTokenRelease(token);
                 Map<String, Object> body = new LinkedHashMap<>();
                 body.put("ok", true);
                 body.put("record", record);
@@ -432,6 +438,24 @@ public final class App {
      * http://localhost:<port> and http://<its LAN address>:<port> are the same machine, so loopback and
      * the machine's own addresses collapse into one key set and the block holds across both.
      */
+    /**
+     * The device token: set in the browser on first contact and sent back with every later
+     * request. Two PCs behind one router reach this server with the same address, so the address
+     * alone cannot say whether a machine registered before; the token can. A browser that keeps
+     * no cookies simply has no token, and then no registration is ever refused on address alone.
+     */
+    private static String deviceToken(Context ctx) {
+        String token = ctx.cookie(DEVICE_COOKIE);
+        if (token != null) {
+            token = token.trim();
+            if (token.matches("[A-Za-z0-9_-]{20,64}")) return token;
+        }
+        String fresh = Password.token();
+        ctx.header("Set-Cookie", DEVICE_COOKIE + "=" + fresh
+                + "; Path=/; HttpOnly; SameSite=Lax; Max-Age=" + (DEVICE_COOKIE_MS / 1000));
+        return fresh;
+    }
+
     private static List<String> deviceKeys(String ip) {
         List<String> keys = new ArrayList<>();
         if (ip == null || ip.isEmpty()) return keys;
@@ -447,17 +471,20 @@ public final class App {
         return keys;
     }
 
-    /** One console line per registration attempt: what the block was keyed on and what it found. */
-    private static void logDevice(String where, String ip, List<String> keys, Map<String, Object> existing,
-                                  boolean blocked) {
+    /** One console line per device check: what identified the device and what it found. */
+    private static void logDevice(String where, String ip, String token, Map<String, Object> existing,
+                                  boolean blocked, int sameIpRows) {
         StringBuilder sb = new StringBuilder("[device] ").append(where);
         sb.append("  ip=").append(ip.isEmpty() ? "-" : ip);
-        sb.append("  keys=").append(String.join(",", keys));
+        sb.append("  token=").append(token == null || token.isEmpty() ? "no" : "yes");
         // the console stays ASCII: a Windows console cannot render Arabic, so the record number
         // identifies the row instead of the name
         sb.append("  existing=").append(existing == null ? "none" : "#" + existing.get("id"));
+        sb.append("  sameIp=").append(sameIpRows);
         sb.append("  blocked=").append(blocked ? "yes" : "no");
-        if (keys.size() > 1) sb.append("  (this is the server's own machine: loopback and its own addresses count as one device)");
+        if (sameIpRows > 0 && !blocked) {
+            sb.append("  (another machine registered from this address; the address alone is not a block)");
+        }
         System.out.println(sb);
     }
 
@@ -657,10 +684,11 @@ public final class App {
      */
     private static void deviceState(Context ctx) {
         String ip = clientIp(ctx);
-        List<String> keys = deviceKeys(ip);
-        List<Map<String, Object>> rows = db.registrationsByAnyDeviceIp(keys);
-        boolean blocked = !rows.isEmpty() && !db.deviceReleasedAny(keys);
-        logDevice("load", ip, keys, rows.isEmpty() ? null : rows.get(rows.size() - 1), blocked);
+        String token = deviceToken(ctx);
+        List<Map<String, Object>> rows = db.registrationsByToken(token);
+        boolean blocked = !rows.isEmpty() && !db.tokenReleased(token);
+        logDevice("load", ip, token, rows.isEmpty() ? null : rows.get(rows.size() - 1), blocked,
+                db.registrationsByAnyDeviceIp(deviceKeys(ip)).size());
         boolean updateMode = db.updateMode();
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("registered", blocked);
@@ -700,10 +728,10 @@ public final class App {
             return;
         }
         String ip = clientIp(ctx);
-        List<String> keys = deviceKeys(ip);
-        List<Map<String, Object>> existing = db.registrationsByAnyDeviceIp(keys);
-        logDevice("update", ip, keys, existing.isEmpty() ? null : existing.get(existing.size() - 1),
-                !existing.isEmpty());
+        String token = deviceToken(ctx);
+        List<Map<String, Object>> existing = db.registrationsByToken(token);
+        logDevice("update", ip, token, existing.isEmpty() ? null : existing.get(existing.size() - 1),
+                !existing.isEmpty(), db.registrationsByAnyDeviceIp(deviceKeys(ip)).size());
         if (existing.isEmpty()) {
             fail(ctx, 409, "device_not_registered",
                     "الجهاز ده مفيهوش تسجيل، فمفيش حاجة تتعدّل. سجّل من الأول.");
@@ -882,12 +910,17 @@ public final class App {
             message = "notfound";
         } else {
             String ip = str(record.get("device_ip")).trim();
-            if (ip.isEmpty()) {
+            String token = db.deviceTokenOf(id);
+            if (!token.isEmpty()) {
+                db.releaseToken(token);
+                System.out.println("[device] release  record=" + id + "  by=token  ip=" + ip);
+                message = "device_released";
+            } else if (ip.isEmpty()) {
                 message = "device_norelease";
             } else {
+                // A row written before the token existed: the address is all there is to release.
                 db.releaseDevice(ip);
-                System.out.println("[device] release  record=" + id + "  ip=" + ip
-                        + "  keys=" + String.join(",", deviceKeys(ip)));
+                System.out.println("[device] release  record=" + id + "  by=ip  ip=" + ip);
                 message = "device_released";
             }
         }

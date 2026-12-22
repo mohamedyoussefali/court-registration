@@ -161,7 +161,9 @@ public final class Db implements AutoCloseable {
             new Migration(2, "courts.closed: a court closes after its first registration", Db::m002CourtClosed),
             new Migration(3, "courts.hidden: hide a court from the registration dropdown", Db::m003CourtHidden),
             new Migration(4, "device_release: the admin can let one machine register again", Db::m004DeviceRelease),
-            new Migration(5, "settings: the update-mode switch", Db::m005Settings));
+            new Migration(5, "settings: the update-mode switch", Db::m005Settings),
+            new Migration(6, "registrations.device_token: the per-browser token that identifies a device",
+                    Db::m006DeviceToken));
 
     /** The schema this build expects. */
     public static int schemaVersion() {
@@ -200,6 +202,24 @@ public final class Db implements AutoCloseable {
             st.execute("CREATE TABLE IF NOT EXISTS settings ("
                     + "key TEXT PRIMARY KEY,"
                     + "value TEXT NOT NULL)");
+        }
+    }
+
+    /**
+     * The device block used to key on the client address alone, which wrongly treats every PC
+     * behind one NAT router as the same machine. The token is set by the server in the browser on
+     * first contact and sent back with every later request, so two PCs behind one public address
+     * are two devices. Rows written before this migration have no token; they keep blocking by
+     * address, and the admin release still covers them.
+     */
+    private static void m006DeviceToken(Connection conn) throws SQLException {
+        addColumnIfMissing(conn, "registrations", "device_token", "TEXT");
+        try (Statement st = conn.createStatement()) {
+            st.execute("CREATE INDEX IF NOT EXISTS idx_registrations_device_token"
+                    + " ON registrations(device_token)");
+            st.execute("CREATE TABLE IF NOT EXISTS device_release_token ("
+                    + "device_token TEXT PRIMARY KEY,"
+                    + "released_at TEXT NOT NULL)");
         }
     }
 
@@ -826,6 +846,94 @@ public final class Db implements AutoCloseable {
         return rows.isEmpty() ? null : rows.get(rows.size() - 1);
     }
 
+    /**
+     * The device token of one record, or empty. Kept out of the row map on purpose: the token is
+     * the browser's own identity and has no business in the admin table, the exports or the API.
+     */
+    public String deviceTokenOf(long id) {
+        synchronized (lock) {
+            try (PreparedStatement ps = conn.prepareStatement(
+                    "SELECT device_token FROM registrations WHERE id = ?")) {
+                ps.setLong(1, id);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) return "";
+                    String token = rs.getString(1);
+                    return token == null ? "" : token.trim();
+                }
+            } catch (SQLException e) {
+                throw new IllegalStateException("could not read the device token", e);
+            }
+        }
+    }
+
+    /** The rows written by one browser, found by the token the server set in that browser. */
+    public List<Map<String, Object>> registrationsByToken(String token) {
+        synchronized (lock) {
+            List<Map<String, Object>> out = new ArrayList<>();
+            if (token == null || token.isEmpty()) return out;
+            try (PreparedStatement ps = conn.prepareStatement(
+                    "SELECT * FROM registrations WHERE device_token = ? ORDER BY id")) {
+                ps.setString(1, token);
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) out.add(map(rs));
+                }
+            } catch (SQLException e) {
+                throw new IllegalStateException("could not read the device rows", e);
+            }
+            return out;
+        }
+    }
+
+    /** The newest row of one browser, or null. */
+    public Map<String, Object> registrationByToken(String token) {
+        List<Map<String, Object>> rows = registrationsByToken(token);
+        return rows.isEmpty() ? null : rows.get(rows.size() - 1);
+    }
+
+    /** True when the admin released this browser, so it may register once more. */
+    public boolean tokenReleased(String token) {
+        if (token == null || token.isEmpty()) return false;
+        synchronized (lock) {
+            try (PreparedStatement ps = conn.prepareStatement(
+                    "SELECT 1 FROM device_release_token WHERE device_token = ?")) {
+                ps.setString(1, token);
+                try (ResultSet rs = ps.executeQuery()) {
+                    return rs.next();
+                }
+            } catch (SQLException e) {
+                throw new IllegalStateException("could not read the device release", e);
+            }
+        }
+    }
+
+    public void releaseToken(String token) {
+        if (token == null || token.isEmpty()) return;
+        synchronized (lock) {
+            try (PreparedStatement ps = conn.prepareStatement(
+                    "INSERT OR REPLACE INTO device_release_token (device_token, released_at) VALUES (?, ?)")) {
+                ps.setString(1, token);
+                ps.setString(2, java.time.OffsetDateTime.now().toString());
+                ps.executeUpdate();
+            } catch (SQLException e) {
+                throw new IllegalStateException("could not release the device", e);
+            }
+        }
+    }
+
+    /** After the browser registers again the block is back, so the release is spent. */
+    public void clearTokenRelease(String token) {
+        if (token == null || token.isEmpty()) return;
+        synchronized (lock) {
+            try (PreparedStatement ps = conn.prepareStatement(
+                    "DELETE FROM device_release_token WHERE device_token = ?")) {
+                ps.setString(1, token);
+                ps.executeUpdate();
+            } catch (SQLException e) {
+                throw new IllegalStateException("could not clear the device release", e);
+            }
+        }
+    }
+
     /** True when any address of this machine was released by the admin. */
     public boolean deviceReleasedAny(List<String> ips) {
         if (ips == null || ips.isEmpty()) return false;
@@ -935,10 +1043,12 @@ public final class Db implements AutoCloseable {
 
     /** One employee, saved on its own. */
     public Map<String, Object> insert(long courtId, String courtName, String employeeName, String nameKey,
-                                      String phone, String gateway, String deviceIp, String createdAt)
+                                      String phone, String gateway, String deviceIp, String createdAt,
+                                      String deviceToken)
             throws SQLException {
         synchronized (lock) {
-            return insertOne(courtId, courtName, employeeName, nameKey, phone, gateway, deviceIp, createdAt);
+            return insertOne(courtId, courtName, employeeName, nameKey, phone, gateway, deviceIp, createdAt,
+                    deviceToken);
         }
     }
 
@@ -948,7 +1058,7 @@ public final class Db implements AutoCloseable {
      */
     public List<Map<String, Object>> insertBatch(long courtId, String courtName,
                                                  List<String[]> people, String gateway, String deviceIp,
-                                                 String createdAt) throws SQLException {
+                                                 String createdAt, String deviceToken) throws SQLException {
         synchronized (lock) {
             boolean previous = conn.getAutoCommit();
             conn.setAutoCommit(false);
@@ -956,7 +1066,7 @@ public final class Db implements AutoCloseable {
                 List<Map<String, Object>> out = new ArrayList<>();
                 for (String[] person : people) {
                     out.add(insertOne(courtId, courtName, person[0], person[1], person[2],
-                            gateway, deviceIp, createdAt));
+                            gateway, deviceIp, createdAt, deviceToken));
                 }
                 conn.commit();
                 return out;
@@ -970,11 +1080,13 @@ public final class Db implements AutoCloseable {
     }
 
     private Map<String, Object> insertOne(long courtId, String courtName, String employeeName, String nameKey,
-                                          String phone, String gateway, String deviceIp, String createdAt)
+                                          String phone, String gateway, String deviceIp, String createdAt,
+                                          String deviceToken)
             throws SQLException {
         try (PreparedStatement ps = conn.prepareStatement(
                 "INSERT INTO registrations (court_id, court_name, employee_name, name_key, phone,"
-                        + " router_gateway, device_ip, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                        + " router_gateway, device_ip, created_at, device_token)"
+                        + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 Statement.RETURN_GENERATED_KEYS)) {
             ps.setLong(1, courtId);
             ps.setString(2, courtName);
@@ -984,6 +1096,7 @@ public final class Db implements AutoCloseable {
             ps.setString(6, gateway);
             ps.setString(7, deviceIp);
             ps.setString(8, createdAt);
+            ps.setString(9, deviceToken);
             ps.executeUpdate();
             // A court closes as soon as it has a registration; the admin can reopen it.
             try (PreparedStatement close = conn.prepareStatement("UPDATE courts SET closed = 1 WHERE id = ?")) {
