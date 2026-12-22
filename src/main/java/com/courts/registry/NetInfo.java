@@ -199,10 +199,17 @@ public final class NetInfo {
     private static final class Gateway {
         final String address;
         final String source;
+        /** The local address of the interface that owns this default route, when known. */
+        final String ifaceAddress;
 
         Gateway(String address, String source) {
+            this(address, source, null);
+        }
+
+        Gateway(String address, String source, String ifaceAddress) {
             this.address = address;
             this.source = source;
+            this.ifaceAddress = ifaceAddress;
         }
     }
 
@@ -225,6 +232,17 @@ public final class NetInfo {
     public String serverDefaultGateway() {
         Gateway own = defaultGateway();
         return own.address;
+    }
+
+    /**
+     * The server's own default gateway with the adapter it came from, printed once at startup so
+     * he can confirm the gateway on that machine before any court registers.
+     */
+    public Lookup serverGateway() {
+        Gateway own = defaultGateway();
+        return new Lookup(own.address, Collections.emptyList(), true,
+                "the server's own default gateway; used when the page is opened on this machine",
+                own.source);
     }
 
     private Gateway windowsDefaultGateway() {
@@ -265,7 +283,7 @@ public final class NetInfo {
                 }
                 String name = nameByAddress.get(ifaceAddress);
                 String source = (name == null ? ifaceAddress : name) + " metric " + metric;
-                Gateway candidate = new Gateway(gateway, source);
+                Gateway candidate = new Gateway(gateway, source, ifaceAddress);
                 if (metric < fallbackMetric) {
                     fallbackMetric = metric;
                     fallback = candidate;
@@ -290,6 +308,28 @@ public final class NetInfo {
             }
         }
         return new Gateway(null, null);
+    }
+
+    /** The IPv4 address of one Linux interface, or null. */
+    private String addressOfDevice(String dev) {
+        String out = run(Arrays.asList("ip", "-4", "-o", "addr", "show", "dev", dev), 2000);
+        if (out == null) return null;
+        Matcher matcher = IPV4_IN_TEXT.matcher(out);
+        return matcher.find() ? matcher.group() : null;
+    }
+
+    /**
+     * The machine's own LAN address: the address of the interface that carries the default route.
+     * Used when a registration arrives over loopback, so the stored device address is something
+     * meaningful instead of 127.0.0.1. Falls back to the first non-loopback address.
+     */
+    public String lanAddress() {
+        Gateway own = defaultGateway();
+        if (own.ifaceAddress != null && !own.ifaceAddress.isEmpty()) return own.ifaceAddress;
+        for (String address : localAddresses()) {
+            if (!address.startsWith("127.")) return address;
+        }
+        return "";
     }
 
     /** Address to adapter name, from the ipconfig blocks. */
@@ -334,7 +374,8 @@ public final class NetInfo {
             if (!via.find() || !IPV4.matcher(via.group(1)).matches()) continue;
             Matcher dev = Pattern.compile("\\bdev\\s+(\\S+)").matcher(trimmed);
             String name = dev.find() ? dev.group(1) : "";
-            Gateway candidate = new Gateway(via.group(1), name.isEmpty() ? null : name);
+            Gateway candidate = new Gateway(via.group(1), name.isEmpty() ? null : name,
+                    name.isEmpty() ? null : addressOfDevice(name));
             if (fallback == null) fallback = candidate;
             if (!name.isEmpty() && VIRTUAL_IFACE.matcher(name).find()) continue;
             best = candidate;

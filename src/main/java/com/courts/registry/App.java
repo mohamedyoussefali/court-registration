@@ -38,7 +38,7 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public final class App {
 
-    static final String VERSION = "1.5.0";
+    static final String VERSION = "1.5.1";
 
     private static Db db;
     private static NetInfo net;
@@ -248,6 +248,11 @@ public final class App {
         Map<String, Object> onDevice = db.registrationByAnyDeviceIp(keys);
         boolean blocked = onDevice != null && !db.deviceReleasedAny(keys);
         logDevice("register", ip, keys, onDevice, blocked);
+        String stored = storedAddress(ip);
+        if (!stored.equals(ip)) {
+            System.out.println("[device] storing " + stored + " instead of " + ip
+                    + " (the page was opened on the server's own machine)");
+        }
         if (blocked) {
             Map<String, Object> body = new LinkedHashMap<>();
             body.put("ok", false);
@@ -277,7 +282,7 @@ public final class App {
         try {
             if (batch) {
                 List<Map<String, Object>> records = db.insertBatch(req.courtId, courtName, valid,
-                        emptyToNull(gateway), emptyToNull(ip), createdAt);
+                        emptyToNull(gateway), emptyToNull(stored), createdAt);
                 if (!ip.isEmpty()) db.clearRelease(ip);
                 Map<String, Object> body = new LinkedHashMap<>();
                 body.put("ok", true);
@@ -287,7 +292,7 @@ public final class App {
             } else {
                 String[] person = valid.get(0);
                 Map<String, Object> record = db.insert(req.courtId, courtName, person[0], person[1], person[2],
-                        emptyToNull(gateway), emptyToNull(ip), createdAt);
+                        emptyToNull(gateway), emptyToNull(stored), createdAt);
                 if (!ip.isEmpty()) db.clearRelease(ip);
                 Map<String, Object> body = new LinkedHashMap<>();
                 body.put("ok", true);
@@ -451,7 +456,20 @@ public final class App {
         sb.append("  blocked=").append(blocked ? "yes" : "no");
         if (keys.size() > 1) sb.append("  (this is the server's own machine: loopback and its own addresses count as one device)");
         System.out.println(sb);
-        System.out.flush();
+    }
+
+    /**
+     * The address stored on the record. A registration made on the server's own machine arrives
+     * over loopback, and 127.0.0.1 in the device column says nothing, so the machine's real LAN
+     * address is stored instead. A genuine remote client is stored exactly as it arrived.
+     */
+    private static String storedAddress(String ip) {
+        if (ip == null || ip.isEmpty()) return "";
+        boolean self = ip.startsWith("127.") || ip.equals("::1") || "0:0:0:0:0:0:0:1".equals(ip)
+                || NetInfo.isLocalAddress(ip);
+        if (!self) return ip;
+        String lan = net.lanAddress();
+        return lan == null || lan.isEmpty() ? ip : lan;
     }
 
     private static String emptyToNull(String value) {
@@ -1056,6 +1074,7 @@ public final class App {
     }
 
     private static void banner(int port, Path dbFile, CourtSeed seed, int courts, String adminPassword) {
+        NetInfo.Lookup own = net.serverGateway();
         // Console output stays ASCII on purpose: a Windows console cannot render Arabic RTL,
         // so the Arabic lives in the page and the README, not here.
         StringBuilder sb = new StringBuilder();
@@ -1070,6 +1089,10 @@ public final class App {
         sb.append("  Database file:      ").append(dbFile).append("   (SQLite, created on first run)\n");
         sb.append("  Admin page:         http://localhost:").append(port).append("/admin\n");
         sb.append("  Courts file:        ").append(seed.file()).append("   (").append(courts).append(" courts)\n");
+        sb.append("  Server gateway:     ").append(own.gateway == null ? "- (not detected)" : own.gateway);
+        if (own.source != null && !own.source.isEmpty()) sb.append("   from ").append(own.source);
+        sb.append("\n");
+        sb.append("                      (this PC; a court PC prints its own [net] line when it registers)\n");
         sb.append("  Schema version:     ").append(db.schemaVersion())
           .append("   (").append(db.migrationsApplied()).append(" migration(s) applied on this start)\n");
         sb.append("  Data folder:        ").append(dbFile.getParent()).append('\n');
@@ -1079,6 +1102,11 @@ public final class App {
         sb.append("  Write it down now. Only its hash is kept, in memory.\n");
         sb.append("============================================================\n\n");
         System.out.println(sb);
+        // The same shape a court PC prints when it registers, so one grep finds the gateway
+        // on the server at startup too.
+        System.out.println("[net] gateway=" + (own.gateway == null ? "-" : own.gateway)
+                + "  from=" + (own.source == null || own.source.isEmpty() ? "-" : own.source)
+                + "  (the server's own default route)");
         System.out.flush();
     }
 
