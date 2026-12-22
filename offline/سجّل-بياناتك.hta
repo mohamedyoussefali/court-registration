@@ -1,0 +1,407 @@
+﻿<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="X-UA-Compatible" content="IE=edge">
+<title>تسجيل بيانات الموظف — وزارة العدل</title>
+<hta:application
+    id="app"
+    applicationname="court-registration-tool"
+    border="thin"
+    caption="yes"
+    maximizebutton="no"
+    minimizebutton="yes"
+    scroll="yes"
+    singleinstance="yes"
+    contextmenu="no" />
+<style>
+  html,body{width:100%;overflow-x:hidden}
+  body{background:#F7F4EC;color:#2b2b2b;font-family:Tahoma,"Segoe UI",sans-serif;font-size:14px;margin:0;padding:0}
+  .band{height:12px;background:#AD8D42}
+  .wrap{padding:14px 18px 24px;max-width:720px;margin:0 auto}
+  .org{font-size:12px;color:#7a7466}
+  h1{font-size:19px;margin:4px 0 12px;color:#2b2b2b}
+  h2{font-size:14px;margin:0 0 8px;color:#4C5717}
+  .card{background:#fff;border:1px solid #E6DCC4;padding:12px 14px;margin-bottom:12px}
+  table.facts{width:100%;border-collapse:collapse;font-size:13px;table-layout:fixed}
+  table.facts td{padding:3px 6px;border-bottom:1px dashed #E6DCC4}
+  table.facts td.k{color:#7a7466;width:40%}
+  table.facts td.v{font-family:Consolas,monospace;direction:ltr;text-align:left}
+  label{font-size:13px;color:#7a7466;display:block;margin:8px 0 3px}
+  select,input{font-family:Tahoma,sans-serif;font-size:14px;padding:6px 8px;border:1px solid #E6DCC4;background:#fff;width:100%;box-sizing:border-box;max-width:100%}
+  input.ltr{direction:ltr;font-family:Consolas,monospace}
+  table.people{width:100%;border-collapse:collapse;table-layout:fixed}
+  table.people th{font-size:12px;color:#7a7466;font-weight:normal;text-align:right;padding:2px 4px}
+  table.people td{padding:3px 4px}
+  button{font-family:Tahoma,sans-serif;font-size:14px;padding:8px 16px;border:0;background:#AD8D42;color:#fff;cursor:pointer}
+  button.ghost{background:#fff;color:#4C5717;border:1px solid #E6DCC4}
+  button.del{background:#fff;color:#8B2500;border:1px solid #E6DCC4;padding:6px 10px}
+  .actions{margin-top:12px}
+  .msg{margin-top:10px;font-size:13px;line-height:1.7}
+  .foot{text-align:center;font-size:11px;color:#7a7466;margin-top:14px}
+  .hint{font-size:12px;color:#7a7466;line-height:1.6;margin:6px 0 0}
+</style>
+</head>
+<body onload="Init()">
+<div class="band"></div>
+<div class="wrap">
+  <div class="org">جمهورية مصر العربية — وزارة العدل — قطاع التفتيش القضائي</div>
+  <h1>تسجيل بيانات الموظف</h1>
+
+  <div class="card">
+    <h2>البيانات اللي الأداة قرأتها من الجهاز</h2>
+    <table class="facts">
+      <tr><td class="k">الكمبيوتر</td><td class="v" id="fComputer">—</td></tr>
+      <tr><td class="k">كارت الشبكة</td><td class="v" id="fAdapter">—</td></tr>
+      <tr><td class="k">آي بي الجهاز</td><td class="v" id="fIp">—</td></tr>
+      <tr><td class="k">بوابة الشبكة</td><td class="v" id="fGateway">—</td></tr>
+      <tr><td class="k">MAC الكارت</td><td class="v" id="fMac">—</td></tr>
+      <tr><td class="k">ويندوز</td><td class="v" id="fWindows">—</td></tr>
+    </table>
+    <p class="hint">لو أي قيمة فاضية أو غلط، متكملش — كلّم المسؤول.</p>
+  </div>
+
+  <div class="card">
+    <h2>بيانات الموظف</h2>
+    <label for="court">المحكمة / الجهة</label>
+    <select id="court" onchange="CourtChanged()"></select>
+    <div id="otherWrap" style="display:none">
+      <label for="other">اكتب اسم المحكمة أو الجهة</label>
+      <input id="other" type="text" maxlength="120">
+    </div>
+
+    <table class="people" id="peopleTable">
+      <tr><th style="width:55%">اسم الموظف</th><th style="width:35%">رقم الواتساب</th><th></th></tr>
+      <tr>
+        <td><input type="text" id="pn0" maxlength="80" placeholder="الاسم كما هو في العمل"></td>
+        <td><input type="text" class="ltr" id="pp0" maxlength="11" placeholder="01xxxxxxxxx"></td>
+        <td></td>
+      </tr>
+    </table>
+    <div class="actions">
+      <button class="ghost" onclick="AddRow()">+ موظف آخر</button>
+    </div>
+    <p class="hint">كل موظف بيتحفظ له ملف لوحده جنب الأداة. لو الجهاز عليه أكتر من موظف، اضغط «+ موظف آخر» قبل الحفظ.</p>
+  </div>
+
+  <div class="actions">
+    <button onclick="Save()">حفظ</button>
+  </div>
+  <div class="msg" id="msg"></div>
+  <div class="foot">جميع الحقوق محفوظة © وزارة العدل</div>
+</div>
+
+<script language="JScript">
+// __COURTS__
+var COURTS = ["محكمة 1", "محكمة 2", "محكمة 3", "محكمة 4", "محكمة 5", "محكمة 6", "محكمة 7", "محكمة 8", "محكمة 9", "محكمة 10", "محكمة 11", "محكمة 12", "محكمة 13", "محكمة 14", "محكمة 15", "محكمة 16", "محكمة 17", "محكمة 18", "محكمة 19", "محكمة 20", "محكمة 21", "محكمة 22", "محكمة 23", "محكمة 24", "محكمة 25", "محكمة 26", "محكمة 27", "محكمة 28", "محكمة 29", "محكمة 30", "محكمة 31", "محكمة 32", "محكمة 33", "محكمة 34", "محكمة 35", "محكمة 36", "محكمة 37", "محكمة 38"];
+var FIXED_COURT = "";
+</script>
+
+<script language="VBScript">
+Dim gComputer, gAdapter, gIp, gGateway, gMac, gWindows, gFolder, gRowCount
+
+Sub Init()
+    window.resizeTo 780, 720
+    gRowCount = 0
+    ReadFacts
+    FillCourts
+End Sub
+
+' ------------------------------------------------------------------ network
+Sub ReadFacts()
+    Dim wmi, os, routes, r, adapters, a, bestIdx, bestMetric, bestGw, ip, desc, mac, pass, tried, k
+    On Error Resume Next
+    gComputer = CreateObject("WScript.Shell").ExpandEnvironmentStrings("%COMPUTERNAME%")
+    gFolder = ToolFolder()
+    Set wmi = GetObject("winmgmts:\\.\root\cimv2")
+
+    Set os = wmi.ExecQuery("SELECT Caption, Version FROM Win32_OperatingSystem")
+    For Each a In os
+        gWindows = Trim(a.Caption & " " & a.Version)
+    Next
+
+    bestIdx = -1
+    bestMetric = 999999
+    Set routes = wmi.ExecQuery("SELECT InterfaceIndex, NextHop, Metric1 FROM Win32_IP4RouteTable WHERE Destination='0.0.0.0' AND Mask='0.0.0.0'")
+    For Each r In routes
+        If Not IsNull(r.NextHop) Then
+            If r.NextHop <> "0.0.0.0" Then
+                If CLng(r.Metric1) < bestMetric Then
+                    bestMetric = CLng(r.Metric1)
+                    bestIdx = CLng(r.InterfaceIndex)
+                    bestGw = r.NextHop
+                End If
+            End If
+        End If
+    Next
+
+    ' walk the default routes in metric order, skipping virtual adapters
+    Set tried = CreateObject("Scripting.Dictionary")
+    pass = 0
+    Do While pass < 12 And bestIdx <> -1
+        pass = pass + 1
+        Set adapters = wmi.ExecQuery("SELECT InterfaceIndex, Description, MACAddress, IPAddress FROM Win32_NetworkAdapterConfiguration WHERE IPEnabled=True")
+        ip = ""
+        desc = ""
+        mac = ""
+        For Each a In adapters
+            If CLng(a.InterfaceIndex) = bestIdx Then
+                desc = a.Description
+                mac = a.MACAddress
+                If Not IsNull(a.IPAddress) Then
+                    For k = 0 To UBound(a.IPAddress)
+                        If InStr(a.IPAddress(k), ".") > 0 And Left(a.IPAddress(k), 8) <> "169.254." Then ip = a.IPAddress(k)
+                    Next
+                End If
+            End If
+        Next
+        If ip <> "" Then
+            If Not IsVirtual(desc) Then Exit Do
+        End If
+        tried.Add CStr(bestIdx), True
+        bestIdx = -1
+        bestMetric = 999999
+        For Each r In routes
+            If Not IsNull(r.NextHop) Then
+                If r.NextHop <> "0.0.0.0" Then
+                    If Not tried.Exists(CStr(r.InterfaceIndex)) Then
+                        If CLng(r.Metric1) < bestMetric Then
+                            bestMetric = CLng(r.Metric1)
+                            bestIdx = CLng(r.InterfaceIndex)
+                            bestGw = r.NextHop
+                        End If
+                    End If
+                End If
+            End If
+        Next
+    Loop
+
+    gIp = ip
+    gGateway = bestGw
+    gAdapter = desc
+    gMac = mac
+    On Error GoTo 0
+
+    document.getElementById("fComputer").innerText = gComputer
+    document.getElementById("fAdapter").innerText = gAdapter
+    document.getElementById("fIp").innerText = gIp
+    document.getElementById("fGateway").innerText = gGateway
+    document.getElementById("fMac").innerText = gMac
+    document.getElementById("fWindows").innerText = gWindows
+End Sub
+
+Function IsVirtual(desc)
+    Dim d
+    d = LCase(desc & "")
+    IsVirtual = False
+    If InStr(d, "hyper-v") > 0 Or InStr(d, "vethernet") > 0 Or InStr(d, "wsl") > 0 _
+       Or InStr(d, "radmin") > 0 Or InStr(d, "vmware") > 0 Or InStr(d, "virtualbox") > 0 _
+       Or InStr(d, "tap-") > 0 Or InStr(d, "openvpn") > 0 Or InStr(d, "wireguard") > 0 _
+       Or InStr(d, "loopback") > 0 Or InStr(d, "hamachi") > 0 Or InStr(d, "tailscale") > 0 _
+       Or InStr(d, "zerotier") > 0 Or InStr(d, "vpn") > 0 Then IsVirtual = True
+End Function
+
+Function ToolFolder()
+    Dim p
+    p = Unescape(document.location.pathname)
+    p = Replace(p, "/", "\")
+    If Left(p, 1) = "\" Then p = Mid(p, 2)
+    ToolFolder = CreateObject("Scripting.FileSystemObject").GetParentFolderName(p)
+End Function
+
+' ------------------------------------------------------------------ the form
+Sub FillCourts()
+    Dim sel, i, o
+    Set sel = document.getElementById("court")
+    sel.options.length = 0
+    If FIXED_COURT <> "" Then
+        Set o = document.createElement("OPTION")
+        o.text = FIXED_COURT
+        o.value = FIXED_COURT
+        sel.add o
+        sel.value = FIXED_COURT
+        sel.disabled = True
+        Exit Sub
+    End If
+    Set o = document.createElement("OPTION")
+    o.text = "— اختر المحكمة —"
+    o.value = ""
+    sel.add o
+    For i = 0 To UBound(COURTS)
+        Set o = document.createElement("OPTION")
+        o.text = COURTS(i)
+        o.value = COURTS(i)
+        sel.add o
+    Next
+    Set o = document.createElement("OPTION")
+    o.text = "جهة أخرى (اكتب الاسم)"
+    o.value = "__other__"
+    sel.add o
+End Sub
+
+Sub CourtChanged()
+    Dim sel
+    Set sel = document.getElementById("court")
+    If sel.value = "__other__" Then
+        document.getElementById("otherWrap").style.display = "block"
+        document.getElementById("other").focus
+    Else
+        document.getElementById("otherWrap").style.display = "none"
+    End If
+End Sub
+
+Sub AddRow()
+    Dim tbl, row, c1, c2, c3, n, p, b
+    Set tbl = document.getElementById("peopleTable")
+    gRowCount = gRowCount + 1
+    Set row = tbl.insertRow(-1)
+    Set c1 = row.insertCell(-1)
+    Set c2 = row.insertCell(-1)
+    Set c3 = row.insertCell(-1)
+    c1.innerHTML = "<input type=""text"" id=""pn" & gRowCount & """ maxlength=""80"" placeholder=""الاسم كما هو في العمل"">"
+    c2.innerHTML = "<input type=""text"" class=""ltr"" id=""pp" & gRowCount & """ maxlength=""11"" placeholder=""01xxxxxxxxx"">"
+    c3.innerHTML = "<button class=""del"" onclick=""RemoveRow(this)"">×</button>"
+End Sub
+
+Sub RemoveRow(btn)
+    Dim row
+    Set row = btn.parentNode.parentNode
+    If document.getElementById("peopleTable").rows.length > 2 Then
+        document.getElementById("peopleTable").deleteRow(row.rowIndex)
+    End If
+End Sub
+
+Function Pad2(v)
+    Pad2 = Right("0" & CStr(v), 2)
+End Function
+
+Function Stamp()
+    Dim d
+    d = Now
+    Stamp = Year(d) & Pad2(Month(d)) & Pad2(Day(d)) & "-" & Pad2(Hour(d)) & Pad2(Minute(d))
+End Function
+
+Function IsoNow()
+    Dim d, bias, sign, hh, mm
+    d = Now
+    bias = 120
+    On Error Resume Next
+    bias = CLng(CreateObject("WScript.Shell").RegRead("HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\TimeZoneInformation\ActiveTimeBias"))
+    If Err.Number <> 0 Then
+        Err.Clear
+        bias = CLng(CreateObject("WScript.Shell").RegRead("HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\TimeZoneInformation\Bias"))
+    End If
+    If Err.Number <> 0 Then bias = 120
+    On Error GoTo 0
+    ' ActiveTimeBias is UTC = local + bias, so the local offset is minus that
+    Dim offset
+    offset = -bias
+    sign = "+"
+    If offset < 0 Then sign = "-" : offset = -offset
+    hh = Int(offset / 60)
+    mm = offset Mod 60
+    IsoNow = Year(d) & "-" & Pad2(Month(d)) & "-" & Pad2(Day(d)) & "T" & Pad2(Hour(d)) & ":" & _
+             Pad2(Minute(d)) & ":" & Pad2(Second(d)) & sign & Pad2(hh) & ":" & Pad2(mm)
+End Function
+
+Sub Save()
+    Dim sel, court, tbl, i, row, name, phone, made, fso, file, text, comp, num, idx, lines, ok, suffix, path
+    Set sel = document.getElementById("court")
+    If sel.disabled Then
+        court = sel.value
+    ElseIf sel.value = "__other__" Then
+        court = Trim(document.getElementById("other").value)
+    Else
+        court = sel.value
+    End If
+    If court = "" Then
+        ShowMsg "اختار المحكمة أو اكتب اسم الجهة الأول.", False
+        Exit Sub
+    End If
+    If gIp = "" Then
+        ShowMsg "آي بي الجهاز فاضي — اتأكد إن الجهاز متوصل بالشبكة، أو كلّم المسؤول.", False
+        Exit Sub
+    End If
+
+    Set tbl = document.getElementById("peopleTable")
+    made = 0
+    Set fso = CreateObject("Scripting.FileSystemObject")
+    comp = gComputer
+    num = "00"
+    If Not sel.disabled Then
+        If sel.value <> "__other__" Then
+            idx = sel.selectedIndex - 1
+            If idx >= 0 Then num = Right("0" & CStr(idx + 1), 2)
+        End If
+    End If
+
+    For i = 1 To tbl.rows.length - 1
+        Set row = tbl.rows(i)
+        name = Trim(row.cells(0).getElementsByTagName("input")(0).value)
+        phone = Trim(row.cells(1).getElementsByTagName("input")(0).value)
+        If Len(name) < 2 Then
+            ShowMsg "صف " & (i) & ": اكتب اسم الموظف.", False
+            Exit Sub
+        End If
+        If Len(phone) <> 11 Or Left(phone, 2) <> "01" Then
+            ShowMsg "صف " & (i) & ": رقم الواتساب لازم 11 رقم ويبدأ بـ 01.", False
+            Exit Sub
+        End If
+    Next
+
+    For i = 1 To tbl.rows.length - 1
+        Set row = tbl.rows(i)
+        name = Trim(row.cells(0).getElementsByTagName("input")(0).value)
+        phone = Trim(row.cells(1).getElementsByTagName("input")(0).value)
+        lines = ""
+        lines = lines & "المحكمة = " & court & vbCrLf
+        lines = lines & "الكمبيوتر = " & gComputer & vbCrLf
+        lines = lines & "الموظف = " & name & vbCrLf
+        lines = lines & "الواتساب = " & phone & vbCrLf
+        lines = lines & "آي بي الجهاز = " & gIp & vbCrLf
+        lines = lines & "بوابة الشبكة = " & gGateway & vbCrLf
+        lines = lines & "الكارت = " & gAdapter & vbCrLf
+        lines = lines & "MAC الكارت = " & gMac & vbCrLf
+        lines = lines & "ويندوز = " & gWindows & vbCrLf
+        lines = lines & "وقت القراءة = " & IsoNow() & vbCrLf
+        lines = lines & "نسخة الأداة = 1" & vbCrLf
+
+        suffix = ""
+        If tbl.rows.length > 2 Then suffix = "-" & i
+        path = gFolder & "\court-" & num & "__" & SafeName(gComputer) & "__" & Stamp() & suffix & ".txt"
+        Set file = fso.CreateTextFile(path, True, True)
+        file.Write lines
+        file.Close
+        made = made + 1
+    Next
+
+    ShowMsg "تم. اتحفظ " & made & " ملف في نفس فولدر الأداة (" & gFolder & "). ابعتها على واتساب للمسؤول كـ «مستند».", True
+    On Error Resume Next
+    CreateObject("Shell.Application").Explore gFolder
+    On Error GoTo 0
+End Sub
+
+Function SafeName(v)
+    Dim i, c, out
+    out = ""
+    For i = 1 To Len(v)
+        c = Mid(v, i, 1)
+        If (c >= "A" And c <= "Z") Or (c >= "a" And c <= "z") Or (c >= "0" And c <= "9") Or c = "-" Or c = "_" Then out = out & c
+    Next
+    If out = "" Then out = "PC"
+    SafeName = out
+End Function
+
+Sub ShowMsg(text, ok)
+    Dim m
+    Set m = document.getElementById("msg")
+    m.innerText = text
+    If ok Then
+        m.style.color = "#4C5717"
+    Else
+        m.style.color = "#8B2500"
+    End If
+End Sub
+</script>
+</body>
+</html>
