@@ -30,6 +30,20 @@ exit /b
     scroll="yes"
     singleinstance="yes"
     contextmenu="no" />
+<script language="JScript" type="text/javascript">
+// Any script error lands here as an Arabic line in the page instead of the English
+// "Script Error" dialog. Returning true tells the host the error was handled.
+window.onerror = function (msg, url, line) {
+  try {
+    var box = document.getElementById("msg");
+    if (box) {
+      box.style.color = "#8B2500";
+      box.innerText = "حصل خطأ في الصفحة (سطر " + line + "). ابعت الصورة دي للمسؤول.";
+    }
+  } catch (e) {}
+  return true;
+};
+</script>
 <style>
   html,body{width:100%;overflow-x:hidden}
   body{background:#F7F4EC;color:#2b2b2b;font-family:Tahoma,"Segoe UI",sans-serif;font-size:14px;margin:0;padding:0}
@@ -61,7 +75,7 @@ exit /b
   .hint{font-size:12px;color:#7a7466;line-height:1.6;margin:6px 0 0}
 </style>
 </head>
-<body onload="Init()">
+<body>
 <div class="band"></div>
 <div class="wrap">
   <div class="org">جمهورية مصر العربية — وزارة العدل — قطاع التفتيش القضائي</div>
@@ -79,6 +93,7 @@ exit /b
       <tr><td class="k">ويندوز</td><td class="v" id="fWindows">—</td></tr>
     </table>
     <p class="hint">لو أي قيمة فاضية أو غلط، متكملش — كلّم المسؤول.</p>
+    <p class="hint" id="factsWarn" style="color:#8B2500"></p>
   </div>
 
   <div class="card">
@@ -95,13 +110,13 @@ exit /b
       </tr>
     </table>
     <div class="actions">
-      <button class="ghost" onclick="AddRow()">+ موظف آخر</button>
+      <button class="ghost" id="btnAdd">+ موظف آخر</button>
     </div>
     <p class="hint">كل موظف بيتحفظ له ملف لوحده جنب الأداة. لو الجهاز عليه أكتر من موظف، اضغط «+ موظف آخر» قبل الحفظ.</p>
   </div>
 
   <div class="actions">
-    <button onclick="Save()">حفظ</button>
+    <button id="btnSave">حفظ</button>
   </div>
   <div class="msg" id="msg"></div>
   <div class="foot">جميع الحقوق محفوظة © وزارة العدل</div>
@@ -112,10 +127,45 @@ exit /b
 <script language="VBScript">
 Dim gComputer, gAdapter, gIp, gGateway, gMac, gWindows, gFolder, gRowCount, gMetric
 
+' The page is all VBScript, and an inline handler such as onload="Init()" would be parsed as
+' JScript and fail with "Init is undefined". The events are bound here instead, by name.
+Sub window_onload()
+    On Error Resume Next
+    Init
+    If Err.Number <> 0 Then
+        ShowMsg ("حصل خطأ وأنا بجهّز الأداة (" & Err.Description & "). اقفل الأداة وافتحها تاني، ولو حصل نفس الحكاية ابعت الصورة دي للمسؤول."), False
+    End If
+End Sub
+
+Sub btnAdd_onclick()
+    On Error Resume Next
+    AddRow
+    If Err.Number <> 0 Then ShowMsg ("مقدرتش أضيف صف جديد (" & Err.Description & ")."), False
+End Sub
+
+Sub btnSave_onclick()
+    On Error Resume Next
+    Save
+    If Err.Number <> 0 Then ShowMsg ("حصل خطأ وأنا بحفظ الملف (" & Err.Description & "). مفيش ملف اتكتب — جرّب تاني، ولو حصل نفس الحكاية ابعت الصورة دي للمسؤول."), False
+End Sub
+
+' The × button of a row that was added later has no handler of its own (a handler written in
+' the markup runs as JScript), so the click is caught once, here, for the whole page.
+Sub document_onclick()
+    Dim el
+    On Error Resume Next
+    Set el = window.event.srcElement
+    If Err.Number <> 0 Then Exit Sub
+    If Not el Is Nothing Then
+        If LCase(CStr(el.className)) = "del" Then RemoveRow el
+    End If
+End Sub
+
 Sub Init()
     window.resizeTo 780, 720
     gRowCount = 0
     ReadFacts
+    On Error Resume Next
     document.getElementById("entity").focus
 End Sub
 
@@ -172,7 +222,7 @@ Sub ReadFacts()
                 If Not IsVirtualIp(ip) Then Exit Do
             End If
         End If
-        tried.Add CStr(bestIdx), True
+        tried.Add (CStr(bestIdx)), True
         bestIdx = -1
         bestMetric = 999999
         For Each r In routes
@@ -192,7 +242,11 @@ Sub ReadFacts()
 
     gIp = ip
     gGateway = bestGw
-    gMetric = bestMetric
+    If bestIdx = -1 Then
+        gMetric = ""
+    Else
+        gMetric = bestMetric
+    End If
     gAdapter = desc
     gMac = mac
     On Error GoTo 0
@@ -204,6 +258,12 @@ Sub ReadFacts()
     document.getElementById("fMac").innerText = gMac
     document.getElementById("fWindows").innerText = gWindows
     document.getElementById("fMetric").innerText = gMetric
+
+    Dim warn
+    warn = ""
+    If gIp = "" Then warn = "مش لاقي كارت شبكة متوصل (آي بي الجهاز فاضي). اتأكد إن الجهاز على الشبكة، وبعدين اقفل الأداة وافتحها تاني."
+    If gGateway = "" And warn = "" Then warn = "مش لاقي بوابة الشبكة. اتأكد إن الجهاز على الشبكة."
+    document.getElementById("factsWarn").innerText = warn
 End Sub
 
 Function IsVirtualIp(ip)
@@ -291,15 +351,17 @@ Sub AddRow()
     Set c3 = row.insertCell(-1)
     c1.innerHTML = "<input type=""text"" id=""pn" & gRowCount & """ maxlength=""80"" placeholder=""الاسم كما هو في العمل"">"
     c2.innerHTML = "<input type=""text"" class=""ltr"" id=""pp" & gRowCount & """ maxlength=""11"" placeholder=""01xxxxxxxxx"">"
-    c3.innerHTML = "<button class=""del"" onclick=""RemoveRow(this)"">×</button>"
+    c3.innerHTML = "<button type=""button"" class=""del"">×</button>"
 End Sub
 
 Sub RemoveRow(btn)
-    Dim row
+    Dim tbl, row
+    On Error Resume Next
+    Set tbl = document.getElementById("peopleTable")
     Set row = btn.parentNode.parentNode
-    If document.getElementById("peopleTable").rows.length > 2 Then
-        document.getElementById("peopleTable").deleteRow(row.rowIndex)
-    End If
+    If Err.Number <> 0 Then Exit Sub
+    If row Is Nothing Then Exit Sub
+    If tbl.rows.length > 2 Then tbl.deleteRow row.rowIndex
 End Sub
 
 Function Pad2(v)
@@ -340,12 +402,12 @@ Sub Save()
     Dim courtSlug, compSlug, empSlug, stampText, folderObj, f, pattern, msgLines, lastPath
     court = Trim(document.getElementById("entity").value)
     If Len(court) < 3 Then
-        ShowMsg "اكتب اسم المحكمة أو الجهة الأول.", False
+        ShowMsg ("اكتب اسم المحكمة أو الجهة الأول."), False
         document.getElementById("entity").focus
         Exit Sub
     End If
     If gIp = "" Then
-        ShowMsg "آي بي الجهاز فاضي — اتأكد إن الجهاز متوصل بالشبكة، أو كلّم المسؤول.", False
+        ShowMsg ("آي بي الجهاز فاضي — اتأكد إن الجهاز متوصل بالشبكة، أو كلّم المسؤول."), False
         Exit Sub
     End If
 
@@ -355,11 +417,11 @@ Sub Save()
         name = Trim(row.cells(0).getElementsByTagName("input")(0).value)
         phone = Trim(row.cells(1).getElementsByTagName("input")(0).value)
         If Len(name) < 2 Then
-            ShowMsg "صف " & i & ": اكتب اسم الموظف.", False
+            ShowMsg ("صف " & i & ": اكتب اسم الموظف."), False
             Exit Sub
         End If
         If Len(phone) <> 11 Or Left(phone, 2) <> "01" Then
-            ShowMsg "صف " & i & ": رقم الواتساب لازم 11 رقم ويبدأ بـ 01.", False
+            ShowMsg ("صف " & i & ": رقم الواتساب لازم 11 رقم ويبدأ بـ 01."), False
             Exit Sub
         End If
     Next
@@ -385,13 +447,29 @@ Sub Save()
         ' A second run for the same employee on the same machine replaces the earlier file
         ' instead of leaving a near-duplicate that looks identical.
         pattern = courtSlug & "__" & compSlug & "__" & empSlug & "__*.txt"
+        ' collect first, delete after: deleting inside a For Each over the folder skips files
+        Dim oldFiles, oldCount
+        oldFiles = ""
+        oldCount = 0
+        On Error Resume Next
         For Each f In folderObj.Files
             If LCase(f.Name) Like LCase(pattern) Then
-                On Error Resume Next
-                f.Delete True
-                On Error GoTo 0
+                oldFiles = oldFiles & f.Name & vbLf
+                oldCount = oldCount + 1
             End If
         Next
+        If oldCount > 0 Then
+            Dim oldList, j
+            oldList = Split(oldFiles, vbLf)
+            For j = 0 To UBound(oldList)
+                If Len(oldList(j)) > 0 Then
+                    On Error Resume Next
+                    fso.DeleteFile (gFolder & "\" & oldList(j)), True
+                    Err.Clear
+                End If
+            Next
+        End If
+        On Error GoTo 0
 
         lines = ""
         lines = lines & "المحكمة = " & court & vbCrLf
