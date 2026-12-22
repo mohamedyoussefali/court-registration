@@ -62,7 +62,6 @@ public final class App {
 
     static {
         ASSET_TYPES.put("emblem.png", "image/png");
-        ASSET_TYPES.put("scales.png", "image/png");
         ASSET_TYPES.put("watermark.png", "image/png");
         ASSET_TYPES.put("favicon.ico", "image/x-icon");
         ASSET_TYPES.put("jf-flat.woff", "font/woff");
@@ -99,7 +98,7 @@ public final class App {
         Javalin app = Javalin.create(config -> {
             config.showJavalinBanner = false;
             config.http.defaultContentType = "application/json; charset=utf-8";
-            // Identity assets (emblem, scales icon, JF Flat, notie) ship inside the jar
+            // Identity assets (emblem, JF Flat, notie, the support button) ship inside the jar
             // and are served by the /assets route below.
         });
 

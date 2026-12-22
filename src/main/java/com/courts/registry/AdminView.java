@@ -379,7 +379,7 @@ final class AdminView {
                 + "<meta name=\"robots\" content=\"noindex\">\n"
                 + "<meta name=\"theme-color\" content=\"#AD8D42\">\n"
                 + "<title>" + esc(title) + "</title>\n"
-                + "<link rel=\"icon\" type=\"image/png\" href=\"/assets/scales.png\">\n"
+                + "<link rel=\"icon\" type=\"image/png\" href=\"/assets/emblem.png\">\n"
                 + "<link rel=\"shortcut icon\" href=\"/assets/favicon.ico\">\n"
                 + "<link rel=\"preload\" as=\"font\" type=\"font/woff\" href=\"/assets/jf-flat.woff\" crossorigin>\n"
                 + "<link rel=\"stylesheet\" href=\"/assets/notie.css\">\n"
