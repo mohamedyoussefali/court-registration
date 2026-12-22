@@ -38,10 +38,11 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public final class App {
 
-    static final String VERSION = "1.1.2";
+    static final String VERSION = "1.3.0";
 
     private static Db db;
     private static NetInfo net;
+    private static CourtSeed courtSeed;
     private static boolean trustProxy;
     private static String indexHtml;
 
@@ -67,6 +68,8 @@ public final class App {
         ASSET_TYPES.put("jf-flat.woff", "font/woff");
         ASSET_TYPES.put("notie.css", "text/css");
         ASSET_TYPES.put("notie.js", "application/javascript");
+        ASSET_TYPES.put("support.css", "text/css");
+        ASSET_TYPES.put("support.js", "application/javascript");
     }
 
     public static void main(String[] args) throws Exception {
@@ -86,6 +89,7 @@ public final class App {
         net = new NetInfo();
 
         CourtSeed seed = CourtSeed.load(dataDir);
+        courtSeed = seed;
         int courtCount = seed.apply(db);
 
         // ---- admin password: fresh for this run, hash only, printed once in the banner
@@ -103,7 +107,7 @@ public final class App {
         app.get("/index.html", ctx -> html(ctx, indexHtml()));
         app.get("/health", ctx -> ctx.result("ok"));
         app.get("/assets/{file}", App::asset);
-        app.get("/api/courts", ctx -> ctx.json(Collections.singletonMap("courts", db.courts())));
+        app.get("/api/courts", ctx -> ctx.json(Collections.singletonMap("courts", db.openCourts())));
         app.post("/api/register", App::register);
         app.get("/api/records.csv", App::recordsCsv);
 
@@ -113,12 +117,15 @@ public final class App {
         app.get("/admin/export.xlsx", App::adminExport);
         app.post("/admin/update", App::adminUpdate);
         app.post("/admin/delete", App::adminDelete);
+        app.post("/admin/court", App::adminCourt);
 
         app.start("0.0.0.0", port);
         banner(port, dbFile, seed, courtCount, adminPassword);
     }
 
     // ---------------------------------------------------------------- routes
+
+    private static final int MAX_BATCH = 25;
 
     private static void register(Context ctx) {
         RegisterRequest req;
@@ -142,31 +149,81 @@ public final class App {
             fail(ctx, 400, "court_unknown", "المحكمة المختارة مش موجودة في القائمة. حدّث الصفحة واختار تاني.");
             return;
         }
-
-        String name = Validation.displayName(req.name);
-        if (name == null) {
-            fail(ctx, 400, "name_invalid", "اكتب اسم الموظف (حرفين على الأقل، وأقل من 80 حرف).");
+        if (Boolean.TRUE.equals(court.get("hidden"))) {
+            fail(ctx, 409, "court_hidden",
+                    "المحكمة دي مش ظاهرة في قائمة التسجيل دلوقتي. حدّث الصفحة واختار محكمة تانية.");
             return;
         }
-        String nameKey = Validation.nameKey(name);
-
-        String phone = Validation.phone(req.phone);
-        if (phone == null) {
-            fail(ctx, 400, "phone_invalid", "رقم الواتساب لازم يكون 11 رقم بالظبط، أرقام إنجليزي من غير مسافات.");
+        if (Boolean.TRUE.equals(court.get("closed"))) {
+            fail(ctx, 409, "court_closed",
+                    "المحكمة دي اتسجلت بالفعل. حدّث الصفحة، ولو محتاج تسجّل موظف تاني فيها كلّم المسؤول.");
             return;
         }
 
-        Map<String, Object> sameName = db.registrationByNameKey(nameKey);
-        if (sameName != null) {
-            fail(ctx, 409, "duplicate_name",
-                    "الاسم «" + name + "» مسجّل بالفعل في «" + sameName.get("court_name") + "».");
+        boolean batch = req.employees != null && !req.employees.isEmpty();
+        List<RegisterRequest.Person> people = new ArrayList<>();
+        if (batch) {
+            people.addAll(req.employees);
+        } else {
+            RegisterRequest.Person one = new RegisterRequest.Person();
+            one.name = req.name;
+            one.phone = req.phone;
+            people.add(one);
+        }
+        if (people.size() > MAX_BATCH) {
+            fail(ctx, 400, "too_many", "أقصى عدد موظفين في المرة الواحدة " + MAX_BATCH + ".");
             return;
         }
-        Map<String, Object> samePhone = db.registrationByPhone(phone);
-        if (samePhone != null) {
-            fail(ctx, 409, "duplicate_phone",
-                    "رقم الواتساب " + phone + " مسجّل بالفعل باسم «" + samePhone.get("employee_name") + "».");
-            return;
+
+        // ---- every row first: name, phone, and no repetition inside the same request
+        List<String[]> valid = new ArrayList<>();   // name, nameKey, phone
+        for (int i = 0; i < people.size(); i++) {
+            RegisterRequest.Person person = people.get(i);
+            String name = Validation.displayName(person == null ? null : person.name);
+            if (name == null) {
+                rowFail(ctx, 400, "name_invalid", batch, i,
+                        "اكتب اسم الموظف (حرفين على الأقل، وأقل من 80 حرف).", null);
+                return;
+            }
+            String phone = Validation.phone(person.phone);
+            if (phone == null) {
+                rowFail(ctx, 400, "phone_invalid", batch, i,
+                        "رقم الواتساب لازم يكون 11 رقم بالظبط، أرقام إنجليزي من غير مسافات.", name);
+                return;
+            }
+            String nameKey = Validation.nameKey(name);
+            for (int j = 0; j < valid.size(); j++) {
+                String[] earlier = valid.get(j);
+                if (earlier[1].equals(nameKey)) {
+                    rowFail(ctx, 409, "duplicate_name", batch, i,
+                            "الاسم «" + name + "» مكرر في نفس الطلب مع الصف " + (j + 1) + ".", name);
+                    return;
+                }
+                if (earlier[2].equals(phone)) {
+                    rowFail(ctx, 409, "duplicate_phone", batch, i,
+                            "رقم الواتساب " + phone + " مكرر في نفس الطلب مع الصف " + (j + 1) + ".", name);
+                    return;
+                }
+            }
+            valid.add(new String[]{name, nameKey, phone});
+        }
+
+        // ---- then the database: the same rules, and the message names the row
+        for (int i = 0; i < valid.size(); i++) {
+            String[] person = valid.get(i);
+            Map<String, Object> sameName = db.registrationByNameKey(person[1]);
+            if (sameName != null) {
+                rowFail(ctx, 409, "duplicate_name", batch, i,
+                        "الاسم «" + person[0] + "» مسجّل بالفعل في «" + sameName.get("court_name") + "».", person[0]);
+                return;
+            }
+            Map<String, Object> samePhone = db.registrationByPhone(person[2]);
+            if (samePhone != null) {
+                rowFail(ctx, 409, "duplicate_phone", batch, i,
+                        "رقم الواتساب " + person[2] + " مسجّل بالفعل باسم «" + samePhone.get("employee_name") + "».",
+                        person[0]);
+                return;
+            }
         }
 
         String ip = clientIp(ctx);
@@ -190,31 +247,34 @@ public final class App {
         // the field empty rather than filling it with something that merely looks plausible.
         NetInfo.Lookup netLookup = net.lookup(ip);
         String gateway = netLookup.gateway;
-        String routerMac = netLookup.routerMac;
-        String deviceMac = netLookup.deviceMac;
-
         String courtName = String.valueOf(court.get("name"));
+        String createdAt = OffsetDateTime.now().toString();
+
         try {
-            Map<String, Object> record = db.insert(
-                    req.courtId, courtName, name, nameKey, phone,
-                    emptyToNull(gateway), emptyToNull(routerMac), emptyToNull(ip), emptyToNull(deviceMac),
-                    OffsetDateTime.now().toString());
-            Map<String, Object> body = new LinkedHashMap<>();
-            body.put("ok", true);
-            body.put("record", record);
-            ctx.json(body);
-        } catch (SQLException e) {
-            // A concurrent save may have slipped past the checks above; the unique constraints win.
-            Map<String, Object> byName = db.registrationByNameKey(nameKey);
-            if (byName != null) {
-                fail(ctx, 409, "duplicate_name",
-                        "الاسم «" + name + "» مسجّل بالفعل في «" + byName.get("court_name") + "».");
-                return;
+            if (batch) {
+                List<Map<String, Object>> records = db.insertBatch(req.courtId, courtName, valid,
+                        emptyToNull(gateway), emptyToNull(ip), createdAt);
+                Map<String, Object> body = new LinkedHashMap<>();
+                body.put("ok", true);
+                body.put("records", records);
+                body.put("count", records.size());
+                ctx.json(body);
+            } else {
+                String[] person = valid.get(0);
+                Map<String, Object> record = db.insert(req.courtId, courtName, person[0], person[1], person[2],
+                        emptyToNull(gateway), emptyToNull(ip), createdAt);
+                Map<String, Object> body = new LinkedHashMap<>();
+                body.put("ok", true);
+                body.put("record", record);
+                ctx.json(body);
             }
-            Map<String, Object> byPhone = db.registrationByPhone(phone);
-            if (byPhone != null) {
-                fail(ctx, 409, "duplicate_phone",
-                        "رقم الواتساب " + phone + " مسجّل بالفعل باسم «" + byPhone.get("employee_name") + "».");
+        } catch (SQLException e) {
+            // A concurrent save may have slipped past the checks above; the unique constraints win,
+            // and a batch transaction has already rolled back, so nothing was written.
+            String code = batchFailure(valid);
+            if (code != null) {
+                rowFail(ctx, 409, code, batch, 0,
+                        "في صف اتسجل من حد تاني في نفس اللحظة. حدّث الصفحة وحاول تاني.", null);
                 return;
             }
             ctx.status(500).json(Collections.singletonMap("ok", false));
@@ -222,20 +282,46 @@ public final class App {
         }
     }
 
+    /** Which unique rule the database rejected, so the page can say something useful. */
+    private static String batchFailure(List<String[]> people) {
+        for (String[] person : people) {
+            if (db.registrationByNameKey(person[1]) != null) return "duplicate_name";
+            if (db.registrationByPhone(person[2]) != null) return "duplicate_phone";
+        }
+        return null;
+    }
+
+    /**
+     * A refusal that points at one row of the request. The page highlights that row; a single
+     * employee request gets the plain message it always had.
+     */
+    private static void rowFail(Context ctx, int status, String code, boolean batch, int index,
+                                String message, String name) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("ok", false);
+        body.put("code", code);
+        if (batch) {
+            body.put("row", index + 1);
+            String who = name == null || name.isBlank() ? "" : " («" + name + "»)";
+            body.put("message", "الصف " + (index + 1) + who + ": " + message);
+        } else {
+            body.put("message", message);
+        }
+        ctx.status(status).json(body);
+    }
+
     private static void recordsCsv(Context ctx) {
         List<Map<String, Object>> rows = db.all();
         StringBuilder sb = new StringBuilder();
         sb.append('\uFEFF'); // BOM so Excel opens the Arabic correctly
-        sb.append("id,المحكمة,اسم الموظف,رقم الواتساب,الراوتر جيت واي,ماك الراوتر,آي بي الجهاز,ماك الجهاز,وقت التسجيل\r\n");
+        sb.append("id,المحكمة,اسم الموظف,رقم الواتساب,آي بي الجهاز,بوابة الشبكة,وقت التسجيل\r\n");
         for (Map<String, Object> r : rows) {
             sb.append(csv(r.get("id"))).append(',')
               .append(csv(r.get("court_name"))).append(',')
               .append(csv(r.get("employee_name"))).append(',')
               .append(csv(r.get("phone"))).append(',')
-              .append(csv(r.get("router_gateway"))).append(',')
-              .append(csv(r.get("router_mac"))).append(',')
               .append(csv(r.get("device_ip"))).append(',')
-              .append(csv(r.get("device_mac"))).append(',')
+              .append(csv(r.get("router_gateway"))).append(',')
               .append(csv(r.get("created_at"))).append("\r\n");
         }
         ctx.contentType("text/csv; charset=utf-8");
@@ -374,7 +460,7 @@ public final class App {
         int pages = Math.max(1, (int) Math.ceil(filtered / (double) size));
         int pageNo = Math.min(Math.max(1, intOrNull(ctx.queryParam("page"), 1)), pages);
         List<Map<String, Object>> rows = db.search(nameKey, phone, courtId, size, (pageNo - 1) * size);
-        html(ctx, AdminView.page(year, rows, db.courts(),
+        html(ctx, AdminView.page(year, rows, db.courtsWithStatus(), db.summary(),
                 q == null ? "" : q, phone == null ? "" : phone, courtId,
                 filtered, total, pageNo, size, trimOrNull(ctx.queryParam("msg"))));
     }
@@ -431,13 +517,11 @@ public final class App {
                     str(r.get("employee_name")),
                     str(r.get("phone")),
                     str(r.get("device_ip")),
-                    str(r.get("device_mac")),
                     str(r.get("router_gateway")),
-                    str(r.get("router_mac")),
                     AdminView.prettyWhen(str(r.get("created_at")))
             });
         }
-        byte[] book = Xlsx.build("المسجلين", headers, data, new int[]{6, 26, 26, 16, 17, 19, 17, 19, 20});
+        byte[] book = Xlsx.build("المسجلين", headers, data, new int[]{6, 26, 26, 16, 17, 17, 20});
         String stamp = OffsetDateTime.now().toLocalDate().toString();
         ctx.contentType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
         ctx.header("Content-Disposition",
@@ -480,6 +564,71 @@ public final class App {
         long id = longOrNull(ctx.formParam("id"), -1);
         boolean deleted = id > 0 && db.delete(id);
         redirectBack(ctx, ctx.formParam("back"), deleted ? "deleted" : "notfound");
+    }
+
+    /**
+     * Every change to the court list, from the admin page: open or close a court for registration,
+     * show or hide it in the dropdown, add, rename, delete, and re-read courts.csv.
+     */
+    private static void adminCourt(Context ctx) {
+        if (!isAdmin(ctx)) {
+            ctx.redirect("/admin");
+            return;
+        }
+        long id = longOrNull(ctx.formParam("id"), -1);
+        String action = ctx.formParam("action");
+        String message;
+        if ("add".equals(action)) {
+            String name = courtName(ctx);
+            if (name == null) {
+                message = "court_noname";
+            } else {
+                message = db.addCourt(name) == null ? "court_exists" : "court_added";
+            }
+        } else if ("reload".equals(action)) {
+            try {
+                int[] r = db.syncCourts(courtSeed.names());
+                message = "court_reloaded." + r[0] + "." + r[2] + "." + r[3];
+            } catch (Exception e) {
+                System.out.println("[courts] could not re-read the court file: " + e.getMessage());
+                message = "court_reload_failed";
+            }
+        } else if (id <= 0 || action == null || db.court(id) == null) {
+            message = "notfound";
+        } else if ("open".equals(action)) {
+            db.setCourtClosed(id, false);
+            message = "court_opened";
+        } else if ("close".equals(action)) {
+            db.setCourtClosed(id, true);
+            message = "court_closed";
+        } else if ("hide".equals(action)) {
+            db.setCourtHidden(id, true);
+            message = "court_hidden";
+        } else if ("show".equals(action)) {
+            db.setCourtHidden(id, false);
+            message = "court_shown";
+        } else if ("rename".equals(action)) {
+            String name = courtName(ctx);
+            if (name == null) {
+                message = "court_noname";
+            } else {
+                message = db.renameCourt(id, name) ? "court_renamed" : "court_exists";
+            }
+        } else if ("delete".equals(action)) {
+            String result = db.deleteCourt(id);
+            message = "deleted".equals(result) ? "court_deleted"
+                    : ("has_records".equals(result) ? "court_has_records" : "notfound");
+        } else {
+            message = "notfound";
+        }
+        redirectBack(ctx, ctx.formParam("back"), message);
+    }
+
+    /** A court name typed in the admin page: trimmed, length-checked, null when unusable. */
+    private static String courtName(Context ctx) {
+        String name = trimOrNull(ctx.formParam("name"));
+        if (name == null || name.length() > 120) return null;
+        return name;
     }
 
     private static void redirectBack(Context ctx, String back, String message) {
@@ -565,6 +714,8 @@ public final class App {
         sb.append("  Database file:      ").append(dbFile).append("   (SQLite, created on first run)\n");
         sb.append("  Admin page:         http://localhost:").append(port).append("/admin\n");
         sb.append("  Courts file:        ").append(seed.file()).append("   (").append(courts).append(" courts)\n");
+        sb.append("  Schema version:     ").append(db.schemaVersion())
+          .append("   (").append(db.migrationsApplied()).append(" migration(s) applied on this start)\n");
         sb.append("  Data folder:        ").append(dbFile.getParent()).append('\n');
         sb.append("------------------------------------------------------------\n");
         sb.append("  Admin password for this run (it changes on every start):\n");

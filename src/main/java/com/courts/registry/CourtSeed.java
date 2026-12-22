@@ -20,8 +20,9 @@ import java.util.Set;
  * copy beside the jar. If none exists, the copy bundled in the jar is written to ./courts.csv so
  * there is always an obvious file to open and edit. Lines starting with # are comments.
  *
- * When an external file is in use the list is re-read on every start, so editing the file and
- * restarting is all it takes. Registrations keep their own copy of the court name, so renaming or
+ * The file seeds a database that has no courts yet. After that the admin page owns the list, so
+ * what he changes there survives a restart; the admin action that re-reads the file pulls in a new
+ * or edited list on demand. Registrations keep their own copy of the court name, so renaming or
  * removing a court never rewrites history.
  */
 public final class CourtSeed {
@@ -89,10 +90,15 @@ public final class CourtSeed {
     }
 
     public int apply(Db db) throws SQLException {
-        if (external || db.courtCount() == 0) {
+        if (db.courtCount() == 0) {
             db.replaceCourts(names);
         }
         return db.courtCount();
+    }
+
+    /** The names as the file reads right now, for the admin action that re-reads it. */
+    public List<String> names() {
+        return names;
     }
 
     private static List<String> parseResource() {

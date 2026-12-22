@@ -7,11 +7,9 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
@@ -33,11 +31,9 @@ import java.util.regex.Pattern;
  * <p>If the trace yields no usable hop, the gateway is stored empty. It is never replaced with the
  * server's default gateway, because for a client on another subnet that value is simply wrong.
  *
- * <p><b>MAC addresses.</b> Only the neighbour table can answer, and it only holds hosts on a link
- * the server is directly attached to. Across a router, neither the court's router MAC nor the
- * employee's device MAC is knowable from here: the fields stay empty. A plausible wrong value would
- * defeat the point, so nothing is guessed, and in particular the server's next-hop MAC is never
- * written as if it were the court's router.
+ * <p><b>MAC addresses.</b> Neither the court's router MAC nor the employee's device MAC can be
+ * learned from this server across a router, so the fields do not exist at all: a plausible wrong
+ * value would defeat the point of the column.
  */
 public final class NetInfo {
 
@@ -46,10 +42,7 @@ public final class NetInfo {
 
     private static final Pattern IPV4 = Pattern.compile("^\\d{1,3}(\\.\\d{1,3}){3}$");
     private static final Pattern IPV4_IN_TEXT = Pattern.compile("\\b\\d{1,3}(?:\\.\\d{1,3}){3}\\b");
-    private static final Pattern MAC = Pattern.compile("(?i)([0-9a-f]{2}(?::[0-9a-f]{2}){5})");
-    private static final Pattern MAC_DASHES = Pattern.compile("(?i)([0-9a-f]{2}(?:-[0-9a-f]{2}){5})");
     private static final long GATEWAY_TTL_MS = 10L * 60L * 1000L;
-    private static final long MAC_TTL_MS = 60L * 1000L;
 
     private final boolean windows = windowsHost();
 
@@ -61,21 +54,16 @@ public final class NetInfo {
     }
 
     private final Map<String, CachedLookup> lookups = new ConcurrentHashMap<>();
-    private final Map<String, Cached> macs = new ConcurrentHashMap<>();
 
-    /** The three values a registration stores, plus the trace behind them for the console log. */
+    /** What a registration stores about the network, plus the trace behind it for the console log. */
     public static final class Lookup {
         public final String gateway;
-        public final String routerMac;
-        public final String deviceMac;
         final List<String> hops;
         final boolean onLink;
         final String note;
 
-        Lookup(String gateway, String routerMac, String deviceMac, List<String> hops, boolean onLink, String note) {
+        Lookup(String gateway, List<String> hops, boolean onLink, String note) {
             this.gateway = gateway;
-            this.routerMac = routerMac;
-            this.deviceMac = deviceMac;
             this.hops = hops;
             this.onLink = onLink;
             this.note = note;
@@ -85,10 +73,10 @@ public final class NetInfo {
     public Lookup lookup(String clientIp) {
         String ip = clientIp == null ? "" : clientIp.trim();
         if (!resolvable(ip)) {
-            return log(new Lookup(null, null, null, Collections.emptyList(), false, "not a routable IPv4 address"));
+            return log(new Lookup(null, Collections.emptyList(), false, "not a routable IPv4 address"));
         }
         if (isLocalAddress(ip)) {
-            return log(new Lookup(null, null, null, Collections.emptyList(), true, "the client is this server"));
+            return log(new Lookup(null, Collections.emptyList(), true, "the client is this server"));
         }
         CachedLookup cached = lookups.get(ip);
         long now = System.currentTimeMillis();
@@ -102,65 +90,22 @@ public final class NetInfo {
         List<String> hops = trace(ip);
         boolean onLink = onLocalLink(ip, hops);
 
-        String gateway;
-        String note;
         if (onLink) {
-            gateway = defaultGateway();
-            note = "client is on this server's own link; the server's default gateway is the client's gateway";
-        } else if (hops.isEmpty()) {
-            gateway = null;
-            note = "the trace returned no hops; gateway left empty";
-        } else {
-            gateway = lastHopBeforeClient(hops, ip);
-            note = gateway == null
-                    ? "every hop was the client itself; gateway left empty"
-                    : "gateway is the last hop before the client";
+            return new Lookup(defaultGateway(), hops, true,
+                    "client is on this server's own link; the server's default gateway is the client's gateway");
         }
-
-        String routerMac = null;
-        String routerMacNote = "no gateway to look up";
-        if (gateway != null) {
-            if (gateway.equals(ip) || isLocalAddress(gateway)) {
-                routerMacNote = "gateway is the client or this server; no router MAC";
-            } else {
-                // A neighbour entry exists only for an address on a link this server is attached to,
-                // so its presence is the proof that the MAC belongs to that address and not to a
-                // next hop somewhere else on the path.
-                routerMac = macFor(gateway);
-                if (routerMac != null && serverMacs().contains(routerMac)) {
-                    routerMac = null;
-                    routerMacNote = "neighbour entry was this server's own MAC; ignored";
-                } else {
-                    routerMacNote = routerMac == null
-                            ? "no neighbour entry for the gateway (it is across a router)"
-                            : "from the neighbour table";
-                }
-            }
+        if (hops.isEmpty()) {
+            return new Lookup(null, hops, false, "the trace returned no hops; gateway left empty");
         }
-
-        String deviceMac = null;
-        String deviceMacNote;
-        if (!onLink) {
-            deviceMacNote = "client is not on a link this server is attached to";
-        } else {
-            deviceMac = macFor(ip);
-            if (deviceMac != null && serverMacs().contains(deviceMac)) {
-                deviceMac = null;
-                deviceMacNote = "neighbour entry was this server's own MAC; ignored";
-            } else {
-                deviceMacNote = deviceMac == null ? "no neighbour entry for the client" : "from the neighbour table";
-            }
-        }
-
-        return new Lookup(gateway, routerMac, deviceMac, hops, onLink,
-                note + "; router MAC: " + routerMacNote + "; device MAC: " + deviceMacNote);
+        String gateway = lastHopBeforeClient(hops, ip);
+        return new Lookup(gateway, hops, false, gateway == null
+                ? "every hop was the client itself; gateway left empty"
+                : "gateway is the last hop before the client");
     }
 
     private Lookup log(Lookup lookup) {
         StringBuilder sb = new StringBuilder("[net] ");
         sb.append(lookup.gateway == null ? "gateway=-" : "gateway=" + lookup.gateway);
-        sb.append("  routerMac=").append(lookup.routerMac == null ? "-" : lookup.routerMac);
-        sb.append("  deviceMac=").append(lookup.deviceMac == null ? "-" : lookup.deviceMac);
         sb.append("  onLink=").append(lookup.onLink ? "yes" : "no");
         sb.append("  hops=").append(lookup.hops.isEmpty() ? "[]" : String.join(" > ", lookup.hops));
         sb.append("  (").append(lookup.note).append(')');
@@ -244,50 +189,6 @@ public final class NetInfo {
         return matcher.find() && IPV4.matcher(matcher.group(1)).matches() ? matcher.group(1) : null;
     }
 
-    // -------------------------------------------------------------------- mac
-
-    private String macFor(String ip) {
-        Cached cached = macs.get(ip);
-        long now = System.currentTimeMillis();
-        if (cached != null && now - cached.at < MAC_TTL_MS) return cached.value;
-        String value = resolveMac(ip);
-        macs.put(ip, new Cached(value, now));
-        return value;
-    }
-
-    private String resolveMac(String ip) {
-        if (windows) {
-            return pickMac(run(Arrays.asList("arp", "-a", ip), 2500), ip);
-        }
-        String mac = pickMac(run(Arrays.asList("ip", "neigh", "show", ip), 2000), ip);
-        if (mac != null) return mac;
-        return pickMac(run(Arrays.asList("arp", "-n", ip), 2000), ip);
-    }
-
-    private static String pickMac(String output, String ip) {
-        if (output == null) return null;
-        for (String line : output.split("\\R")) {
-            // The exact address as a token: 10.4.0.1 must not match a line about 10.4.0.10.
-            if (!line.matches("(?s).*(?<![\\d.])" + Pattern.quote(ip) + "(?![\\d.]).*")) continue;
-            String upper = line.toUpperCase(Locale.ROOT);
-            if (upper.contains("FAILED") || upper.contains("INCOMPLETE") || upper.contains("NO ARP")) return null;
-            Matcher matcher = MAC.matcher(line);
-            if (!matcher.find()) {
-                matcher = MAC_DASHES.matcher(line);
-                if (!matcher.find()) continue;
-                return cleanMac(matcher.group().replace('-', ':'));
-            }
-            return cleanMac(matcher.group());
-        }
-        return null;
-    }
-
-    private static String cleanMac(String mac) {
-        String value = mac.toLowerCase(Locale.ROOT);
-        if (value.equals("00:00:00:00:00:00") || value.equals("ff:ff:ff:ff:ff:ff")) return null;
-        return value;
-    }
-
     // ---------------------------------------------------------------- local
 
     private static boolean resolvable(String ip) {
@@ -310,26 +211,6 @@ public final class NetInfo {
                         out.add(address.getHostAddress());
                     }
                 }
-            }
-        } catch (Exception ignored) {
-            // nothing to compare against
-        }
-        return out;
-    }
-
-    /** The hardware addresses of this machine's own interfaces, so they are never mistaken for a client's. */
-    private static Set<String> serverMacs() {
-        Set<String> out = new LinkedHashSet<>();
-        try {
-            for (java.net.NetworkInterface nic : Collections.list(java.net.NetworkInterface.getNetworkInterfaces())) {
-                byte[] hardware = nic.getHardwareAddress();
-                if (hardware == null || hardware.length != 6) continue;
-                StringBuilder sb = new StringBuilder();
-                for (int i = 0; i < hardware.length; i++) {
-                    if (i > 0) sb.append(':');
-                    sb.append(String.format("%02x", hardware[i]));
-                }
-                out.add(sb.toString());
             }
         } catch (Exception ignored) {
             // nothing to compare against

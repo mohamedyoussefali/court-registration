@@ -16,7 +16,7 @@ final class AdminView {
     /** One list for the table and the spreadsheet, so the two can never drift apart. */
     static final List<String> COLUMNS = List.of(
             "م", "المحكمة", "اسم الموظف", "رقم الواتساب",
-            "عنوان IP الجهاز", "عنوان MAC الجهاز", "بوابة الشبكة", "MAC البوابة", "وقت التسجيل");
+            "عنوان IP الجهاز", "بوابة الشبكة", "وقت التسجيل");
 
     private AdminView() {
     }
@@ -51,6 +51,7 @@ final class AdminView {
     static String page(int year,
                        List<Map<String, Object>> rows,
                        List<Map<String, Object>> courts,
+                       Map<String, Object> summary,
                        String qName, String qPhone, Long courtId,
                        int filtered, int total, int pageNo, int pageSize,
                        String message) {
@@ -66,9 +67,16 @@ final class AdminView {
           .append("<button class=\"btn ghost\" type=\"submit\">خروج</button></form>\n");
         sb.append("</div>\n<div class=\"rule\"></div>\n");
 
+        sb.append("<div class=\"summary\">")
+          .append(scard("المحاكم المسجّلة", str(summary.get("courtsRegistered"))
+                  + " <small>من " + str(summary.get("courtsTotal")) + "</small>"))
+          .append(scard("الموظفون المسجلون", str(summary.get("employees"))))
+          .append(scard("تسجيلات النهاردة", str(summary.get("today"))))
+          .append(scard("محاكم متاحة للتسجيل", str(summary.get("courtsOpen"))))
+          .append("</div>\n");
         sb.append("<div class=\"stats\">")
-          .append("<span>إجمالي المسجلين: <b>").append(total).append("</b></span>")
           .append("<span>عدد النتائج الحالية: <b>").append(filtered).append("</b></span>")
+          .append("<span>إجمالي المسجلين: <b>").append(total).append("</b></span>")
           .append("</div>\n");
 
         sb.append("<form class=\"filters\" method=\"get\" action=\"/admin\">\n");
@@ -108,16 +116,14 @@ final class AdminView {
         sb.append("<th>أدوات</th></tr></thead>\n<tbody>\n");
 
         if (rows.isEmpty()) {
-            sb.append("<tr><td colspan=\"10\" class=\"empty\">مفيش نتائج مطابقة.</td></tr>\n");
+            sb.append("<tr><td colspan=\"8\" class=\"empty\">مفيش نتائج مطابقة.</td></tr>\n");
         }
         for (Map<String, Object> r : rows) {
             String name = str(r.get("employee_name"));
             String court = str(r.get("court_name"));
             String phone = str(r.get("phone"));
             String deviceIp = str(r.get("device_ip"));
-            String deviceMac = str(r.get("device_mac"));
             String gateway = str(r.get("router_gateway"));
-            String routerMac = str(r.get("router_mac"));
             String createdAt = str(r.get("created_at"));
             long id = ((Number) r.get("id")).longValue();
             long rowCourtId = ((Number) r.get("court_id")).longValue();
@@ -128,18 +134,14 @@ final class AdminView {
               .append(" data-name=\"").append(esc(name)).append("\"")
               .append(" data-phone=\"").append(esc(phone)).append("\"")
               .append(" data-device-ip=\"").append(esc(deviceIp)).append("\"")
-              .append(" data-device-mac=\"").append(esc(deviceMac)).append("\"")
               .append(" data-gateway=\"").append(esc(gateway)).append("\"")
-              .append(" data-router-mac=\"").append(esc(routerMac)).append("\"")
               .append(" data-created=\"").append(esc(prettyWhen(createdAt))).append("\">");
             sb.append("<td class=\"num\">").append(id).append("</td>");
             sb.append("<td>").append(esc(court)).append("</td>");
             sb.append("<td class=\"name\">").append(esc(name)).append("</td>");
             sb.append("<td class=\"mono\">").append(esc(phone)).append("</td>");
             sb.append("<td class=\"mono\">").append(orDash(deviceIp)).append("</td>");
-            sb.append("<td class=\"mono\">").append(orDash(deviceMac)).append("</td>");
             sb.append("<td class=\"mono\">").append(orDash(gateway)).append("</td>");
-            sb.append("<td class=\"mono\">").append(orDash(routerMac)).append("</td>");
             sb.append("<td class=\"mono when\">").append(esc(prettyWhen(createdAt))).append("</td>");
             sb.append("<td class=\"tools\">")
               .append("<button type=\"button\" class=\"mini\" data-view>عرض</button>")
@@ -151,6 +153,65 @@ final class AdminView {
         sb.append("</tbody></table>\n</div>\n");
 
         sb.append(pager(qName, qPhone, courtId, filtered, pageNo, pageSize));
+
+        int open = 0;
+        int closed = 0;
+        int hidden = 0;
+        for (Map<String, Object> c : courts) {
+            if (Boolean.TRUE.equals(c.get("closed"))) closed++;
+            else open++;
+            if (Boolean.TRUE.equals(c.get("hidden"))) hidden++;
+        }
+        sb.append("<section class=\"courts-block\">")
+          .append("<h2 class=\"courts-title\">إدارة المحاكم")
+          .append("<span class=\"courts-counts\">مفتوحة ").append(open)
+          .append(" · مغلقة ").append(closed)
+          .append(" · مخفية ").append(hidden).append("</span></h2>")
+          .append("<p class=\"courts-note\">المحكمة بتتقفل أول ما يتسجل فيها موظف، فمابتفضلش في قائمة التسجيل. ")
+          .append("«في القائمة» معناها إنها ظاهرة للموظف في الاختيار؛ لو خفيتها مش هتظهر خالص. ")
+          .append("كل حاجة في القائمة بتتعمل من هنا، والتغيير بيفضل بعد ما تقفل البرنامج وتفتحه تاني.</p>")
+          .append("<div class=\"court-tools\">")
+          .append("<form class=\"court-add\" method=\"post\" action=\"/admin/court\">")
+          .append("<input type=\"hidden\" name=\"action\" value=\"add\">")
+          .append("<input type=\"hidden\" name=\"back\" value=\"").append(esc(query)).append("\">")
+          .append("<input class=\"input\" name=\"name\" placeholder=\"اسم المحكمة الجديدة\" maxlength=\"120\" required>")
+          .append("<button class=\"btn small\" type=\"submit\">إضافة محكمة</button>")
+          .append("</form>")
+          .append("<form class=\"court-reload\" method=\"post\" action=\"/admin/court\">")
+          .append("<input type=\"hidden\" name=\"action\" value=\"reload\">")
+          .append("<input type=\"hidden\" name=\"back\" value=\"").append(esc(query)).append("\">")
+          .append("<button class=\"btn ghost small\" type=\"submit\">إعادة قراءة ملف المحاكم</button>")
+          .append("</form>")
+          .append("<input class=\"input court-filter\" id=\"courtFilter\" placeholder=\"بحث في أسماء المحاكم\">")
+          .append("</div>")
+          .append("<div class=\"table-wrap\"><table class=\"grid cgrid\"><thead><tr>")
+          .append("<th>م</th><th>المحكمة</th><th>التسجيل</th><th>في القائمة</th><th>المسجلين</th><th>أدوات</th>")
+          .append("</tr></thead><tbody>");
+        for (Map<String, Object> c : courts) {
+            long cid = ((Number) c.get("id")).longValue();
+            String cname = str(c.get("name"));
+            boolean isClosed = Boolean.TRUE.equals(c.get("closed"));
+            boolean isHidden = Boolean.TRUE.equals(c.get("hidden"));
+            int count = c.get("registrations") instanceof Number ? ((Number) c.get("registrations")).intValue() : 0;
+            sb.append("<tr data-court-row data-name=\"").append(esc(cname)).append("\">")
+              .append("<td class=\"num\">").append(cid).append("</td>")
+              .append("<td class=\"name\">").append(esc(cname)).append("</td>")
+              .append("<td><span class=\"pill ").append(isClosed ? "off" : "on").append("\">")
+              .append(isClosed ? "مغلقة" : "مفتوحة").append("</span></td>")
+              .append("<td><span class=\"pill ").append(isHidden ? "off" : "on").append("\">")
+              .append(isHidden ? "مخفية" : "ظاهرة").append("</span></td>")
+              .append("<td class=\"num\">").append(count).append("</td>")
+              .append("<td class=\"tools\">")
+              .append(courtAction(cid, isClosed ? "open" : "close", isClosed ? "فتح التسجيل" : "غلق التسجيل", query))
+              .append(courtAction(cid, isHidden ? "show" : "hide", isHidden ? "إظهار" : "إخفاء", query))
+              .append("<button type=\"button\" class=\"mini edit\" data-court-rename data-id=\"").append(cid)
+              .append("\" data-name=\"").append(esc(cname)).append("\">تعديل الاسم</button>")
+              .append("<button type=\"button\" class=\"mini danger\" data-court-delete data-id=\"").append(cid)
+              .append("\" data-name=\"").append(esc(cname)).append("\" data-records=\"").append(count)
+              .append("\">حذف</button>")
+              .append("</td></tr>");
+        }
+        sb.append("</tbody></table></div></section>\n");
         sb.append("</section>\n");
         sb.append(footer(year));
         sb.append("</main>\n");
@@ -190,12 +251,49 @@ final class AdminView {
           .append("<input type=\"hidden\" name=\"back\" value=\"").append(esc(query)).append("\">")
           .append("</form>\n");
 
+        // ---- court rename modal and the hidden form a court delete submits
+        sb.append("<div class=\"modal\" id=\"courtModal\" hidden>\n<div class=\"modal-card\">\n")
+          .append("<h2>تعديل اسم المحكمة</h2>\n")
+          .append("<form method=\"post\" action=\"/admin/court\" id=\"courtForm\" autocomplete=\"off\">\n")
+          .append("<input type=\"hidden\" name=\"id\" id=\"courtId\">\n")
+          .append("<input type=\"hidden\" name=\"action\" value=\"rename\">\n")
+          .append("<input type=\"hidden\" name=\"back\" value=\"").append(esc(query)).append("\">\n")
+          .append("<div class=\"field block\"><label for=\"courtName\">اسم المحكمة</label>")
+          .append("<input class=\"input\" id=\"courtName\" name=\"name\" maxlength=\"120\" required></div>\n")
+          .append("<p class=\"modal-hint\">التسجيلات القديمة بتحتفظ باسم المحكمة وقت التسجيل، فالتعديل مش بيغيّر السجل القديم.</p>\n")
+          .append("<div class=\"modal-actions\">")
+          .append("<button class=\"btn\" type=\"submit\">حفظ الاسم</button>")
+          .append("<button class=\"btn ghost\" type=\"button\" data-close>إلغاء</button>")
+          .append("</div>\n</form>\n</div>\n</div>\n");
+
+        sb.append("<form method=\"post\" action=\"/admin/court\" id=\"courtDeleteForm\" hidden>")
+          .append("<input type=\"hidden\" name=\"id\" id=\"courtDeleteId\">")
+          .append("<input type=\"hidden\" name=\"action\" value=\"delete\">")
+          .append("<input type=\"hidden\" name=\"back\" value=\"").append(esc(query)).append("\">")
+          .append("</form>\n");
+
         sb.append(script(message));
         sb.append("</body>\n</html>\n");
         return sb.toString();
     }
 
     // ------------------------------------------------------------------ parts
+
+    /** One number at the top of the admin page. */
+    private static String scard(String label, String value) {
+        return "<div class=\"scard\"><span class=\"slabel\">" + esc(label)
+                + "</span><span class=\"svalue\">" + value + "</span></div>";
+    }
+
+    /** One court-state button: a tiny form that posts the action and comes back to this view. */
+    private static String courtAction(long id, String action, String label, String back) {
+        return "<form method=\"post\" action=\"/admin/court\">"
+                + "<input type=\"hidden\" name=\"id\" value=\"" + id + "\">"
+                + "<input type=\"hidden\" name=\"action\" value=\"" + action + "\">"
+                + "<input type=\"hidden\" name=\"back\" value=\"" + esc(back) + "\">"
+                + "<button class=\"mini" + ("close".equals(action) ? " danger" : "") + "\" type=\"submit\">"
+                + esc(label) + "</button></form>";
+    }
 
     private static String pager(String qName, String qPhone, Long courtId, int filtered, int pageNo, int pageSize) {
         int pages = Math.max(1, (int) Math.ceil(filtered / (double) pageSize));
@@ -257,6 +355,8 @@ final class AdminView {
                 + "<link rel=\"shortcut icon\" href=\"/assets/favicon.ico\">\n"
                 + "<link rel=\"preload\" as=\"font\" type=\"font/woff\" href=\"/assets/jf-flat.woff\" crossorigin>\n"
                 + "<link rel=\"stylesheet\" href=\"/assets/notie.css\">\n"
+                + "<link rel=\"stylesheet\" href=\"/assets/support.css\">\n"
+                + "<script src=\"/assets/support.js\" defer></script>\n"
                 + "<style>" + css() + "</style>\n</head>\n";
     }
 
@@ -314,7 +414,7 @@ final class AdminView {
             + ".exports{display:flex;gap:10px;flex-wrap:wrap;margin:0 0 14px}"
             + ".exports .btn{width:auto;flex:0 0 auto;white-space:nowrap;padding:9px 16px;font-size:14px}"
             + ".table-wrap{overflow-x:auto;border:1px solid var(--cream-line);border-radius:12px}"
-            + "table.grid{width:100%;border-collapse:collapse;font-size:14px;min-width:1050px}"
+            + "table.grid{width:100%;border-collapse:collapse;font-size:14px;min-width:880px}"
             + "table.grid th{background:var(--cream);color:var(--olive);font-weight:700;font-size:13px;"
             + "padding:10px 8px;border-bottom:2px solid var(--gold-light);white-space:nowrap;text-align:right}"
             + "table.grid td{padding:9px 8px;border-bottom:1px solid var(--cream-line);vertical-align:middle}"
@@ -336,6 +436,38 @@ final class AdminView {
             + ".pageno{font-size:13px;color:var(--muted)}"
             + ".pager .btn.off{opacity:.45;cursor:default;pointer-events:none}"
             + ".size-form{display:flex;align-items:center;gap:6px;margin:0 0 0 8px;font-size:13px;color:var(--muted)}"
+            + ".courts-block{margin:20px 0 0;border-top:1px solid var(--cream-line);padding-top:14px}"
+            + ".courts-title{font-size:16px;margin:0 0 8px;color:var(--ink);display:flex;gap:10px;align-items:center;flex-wrap:wrap}"
+            + ".courts-counts{font-size:13px;font-weight:700;color:var(--olive);background:var(--cream);"
+            + "border:1px solid var(--cream-line);border-radius:20px;padding:2px 12px}"
+            + ".courts-note{margin:0 0 12px;font-size:12.5px;color:var(--muted);line-height:1.8}"
+            + ".summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin:0 0 12px}"
+            + ".scard{background:var(--cream);border:1px solid var(--cream-line);border-radius:12px;padding:9px 14px;"
+            + "display:flex;flex-direction:column;gap:2px}"
+            + ".slabel{font-size:12.5px;color:var(--muted);font-weight:700}"
+            + ".svalue{font-size:22px;font-weight:700;color:var(--olive);line-height:1.3}"
+            + ".svalue small{font-size:13px;font-weight:700;color:var(--muted)}"
+            + ".court-tools{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:0 0 10px}"
+            + ".court-tools form{display:flex;gap:6px;margin:0}"
+            + ".court-add{flex:1 1 340px}"
+            + ".court-add .input{flex:1}"
+            + ".court-filter{max-width:220px;flex:0 1 220px}"
+            + ".btn.small{padding:8px 14px;font-size:13px;width:auto}"
+            + ".cgrid td{vertical-align:middle}"
+            + ".cgrid .tools{display:flex;gap:4px;flex-wrap:wrap}"
+            + ".cgrid .tools form{display:inline;margin:0}"
+            + ".pill{display:inline-block;font-size:12px;font-weight:700;border-radius:20px;padding:1px 10px;"
+            + "border:1px solid var(--cream-line);white-space:nowrap}"
+            + ".pill.on{color:var(--olive);background:#F2F5E6;border-color:#CBD3A8}"
+            + ".pill.off{color:var(--brick);background:#F9EEE9;border-color:#E4C3B6}"
+            + ".modal-hint{margin:0 0 12px;font-size:12.5px;color:var(--muted);line-height:1.7}"
+            + ".court-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:8px}"
+            + ".court-chip{border:1px solid var(--cream-line);border-radius:10px;padding:8px 10px;"
+            + "display:flex;flex-direction:column;gap:2px;background:#fff}"
+            + ".court-chip.closed{background:var(--cream);border-color:var(--gold-light)}"
+            + ".cname{font-weight:700;font-size:13.5px;color:var(--ink)}"
+            + ".cstate{font-size:12px;color:var(--muted)}"
+            + ".court-chip .mini{margin:6px 0 0;width:100%}"
             + ".size-form select{padding:6px 8px;font-family:inherit;font-size:13px;color:var(--olive);"
             + "background:#fff;border:1px solid var(--cream-line);border-radius:8px}"
             + ".foot{margin-top:18px;text-align:center;color:var(--muted);font-size:12.5px;line-height:1.7}"
@@ -360,20 +492,23 @@ final class AdminView {
     private static String script(String message) {
         return "<script src=\"/assets/notie.js\"></script>\n<script>\n(function(){\n"
             + "var viewModal=document.getElementById('viewModal'),editModal=document.getElementById('editModal');\n"
+            + "var courtModal=document.getElementById('courtModal'),courtForm=document.getElementById('courtForm');\n"
+            + "var courtDeleteForm=document.getElementById('courtDeleteForm');\n"
             + "var editForm=document.getElementById('editForm'),deleteForm=document.getElementById('deleteForm');\n"
-            + "function open(m){m.hidden=false}\nfunction close(){viewModal.hidden=true;editModal.hidden=true}\n"
+            + "function open(m){m.hidden=false}\n"
+            + "function close(){viewModal.hidden=true;editModal.hidden=true;courtModal.hidden=true}\n"
             + "document.querySelectorAll('[data-close]').forEach(function(b){b.addEventListener('click',close)});\n"
-            + "[viewModal,editModal].forEach(function(m){m.addEventListener('click',function(e){if(e.target===m)close()})});\n"
+            + "[viewModal,editModal,courtModal].forEach(function(m){m.addEventListener('click',function(e){if(e.target===m)close()})});\n"
             + "document.addEventListener('keydown',function(e){if(e.key==='Escape')close()});\n"
             + "var LABELS=[['المحكمة','court'],['اسم الموظف','name'],['رقم الواتساب','phone'],['عنوان IP الجهاز','deviceIp'],"
-            + "['عنوان MAC الجهاز','deviceMac'],['بوابة الشبكة','gateway'],['MAC البوابة','routerMac'],['وقت التسجيل','created']];\n"
+            + "['بوابة الشبكة','gateway'],['وقت التسجيل','created']];\n"
             + "document.querySelectorAll('[data-view]').forEach(function(b){b.addEventListener('click',function(){\n"
             + "  var tr=b.closest('tr'),body=document.getElementById('viewBody');body.innerHTML='';\n"
             + "  LABELS.forEach(function(p){\n"
             + "    var v=tr.getAttribute('data-'+p[1].replace(/[A-Z]/g,function(c){return '-'+c.toLowerCase()}))||'—';\n"
             + "    var dt=document.createElement('dt');dt.textContent=p[0];\n"
             + "    var dd=document.createElement('dd');dd.textContent=v;\n"
-            + "    if(['phone','deviceIp','deviceMac','gateway','routerMac','created'].indexOf(p[1])>=0)dd.className='mono';\n"
+            + "    if(['phone','deviceIp','gateway','created'].indexOf(p[1])>=0)dd.className='mono';\n"
             + "    body.appendChild(dt);body.appendChild(dd);\n"
             + "  });\n"
             + "  open(viewModal);\n"
@@ -393,11 +528,43 @@ final class AdminView {
             + "  if(window.notie&&notie.confirm){notie.confirm({text:ask,submitText:'حذف',cancelText:'إلغاء',submit:go,cancel:function(){}});}\n"
             + "  else if(confirm(ask)){go();}\n"
             + "})});\n"
+            + "document.querySelectorAll('[data-court-rename]').forEach(function(b){b.addEventListener('click',function(){\n"
+            + "  document.getElementById('courtId').value=b.getAttribute('data-id');\n"
+            + "  document.getElementById('courtName').value=b.getAttribute('data-name');\n"
+            + "  open(courtModal);\n"
+            + "})});\n"
+            + "document.querySelectorAll('[data-court-delete]').forEach(function(b){b.addEventListener('click',function(){\n"
+            + "  var id=b.getAttribute('data-id'),name=b.getAttribute('data-name'),n=b.getAttribute('data-records');\n"
+            + "  var ask=n&&n!=='0'?'حذف محكمة «'+name+'»؟ فيها '+n+' تسجيل، فالحذف مش هينفع قبل ما التسجيلات تتشال.'"
+            + ":'حذف محكمة «'+name+'» نهائيًا من القائمة؟';\n"
+            + "  function go(){document.getElementById('courtDeleteId').value=id;courtDeleteForm.submit();}\n"
+            + "  if(window.notie&&notie.confirm){notie.confirm({text:ask,submitText:'حذف',cancelText:'إلغاء',submit:go,cancel:function(){}});}\n"
+            + "  else if(confirm(ask)){go();}\n"
+            + "})});\n"
+            + "var cf=document.getElementById('courtFilter');\n"
+            + "if(cf){cf.addEventListener('input',function(){\n"
+            + "  var v=cf.value.trim();\n"
+            + "  document.querySelectorAll('[data-court-row]').forEach(function(tr){\n"
+            + "    tr.hidden=v!==''&&tr.getAttribute('data-name').indexOf(v)<0;\n"
+            + "  });\n"
+            + "})};\n"
             + "var msg=" + jsString(message) + ";\n"
             + "if(msg&&window.notie&&notie.alert){\n"
-            + "  var m={updated:['تم حفظ التعديل.',1],deleted:['تم حذف التسجيل.',1],invalid:['البيانات مش صحيحة، راجع الاسم والرقم.',3],"
+            + "  var m={updated:['تم حفظ التعديل.',1],deleted:['تم حذف التسجيل.',1],court_opened:['تم فتح المحكمة للتسجيل.',1],"
+            + "court_closed:['تم غلق المحكمة.',1],court_hidden:['تم إخفاء المحكمة من قائمة التسجيل.',1],"
+            + "court_shown:['المحكمة رجعت تظهر في قائمة التسجيل.',1],court_added:['تمت إضافة المحكمة.',1],"
+            + "court_renamed:['تم تعديل اسم المحكمة.',1],court_deleted:['تم حذف المحكمة من القائمة.',1],"
+            + "court_exists:['في محكمة تانية بنفس الاسم بالفعل.',3],"
+            + "court_has_records:['المحكمة فيها تسجيلات، فمش هينفع تتحذف. اقفلها أو أخفيها بدل الحذف.',3],"
+            + "court_noname:['اكتب اسم المحكمة الأول.',3],"
+            + "court_reload_failed:['تعذرت قراءة ملف المحاكم، راجع الملف وحاول تاني.',3],"
+            + "invalid:['البيانات مش صحيحة، راجع الاسم والرقم.',3],"
             + "dup_name:['الاسم مسجّل بالفعل لموظف تاني.',3],dup_phone:['رقم الواتساب مسجّل بالفعل.',3],notfound:['التسجيل مش موجود، حدّث الصفحة.',3]};\n"
-            + "  var v=m[msg];if(v){notie.alert({type:v[1],text:v[0],time:4});}\n"
+            + "  if(msg.indexOf('court_reloaded')===0){\n"
+            + "    var p=msg.split('.'),t='تمت قراءة ملف المحاكم: أضيفت '+p[1]+' واتشالت '+p[2]+'.';\n"
+            + "    if(p[3]&&p[3]!=='0')t+=' ومحاكم ليها تسجيلات اتقفلت واتخفت بدل ما تتشال: '+p[3]+'.';\n"
+            + "    notie.alert({type:1,text:t,time:6});\n"
+            + "  } else { var v=m[msg];if(v){notie.alert({type:v[1],text:v[0],time:4});} }\n"
             + "}\n"
             + "})();\n</script>\n";
     }

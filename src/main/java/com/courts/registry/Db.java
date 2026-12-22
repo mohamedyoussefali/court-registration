@@ -12,14 +12,17 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
 
 /**
  * SQLite store, one connection guarded by a lock.
  *
- * The file is created with its full schema on the very first run. On every later run an existing
- * file is opened as it is and used as it is: no table is dropped, no row is rewritten, no data is
- * touched. The only exception is the one table a newer version needs and an older file does not
- * have yet (the admin password); that table is added, and nothing else changes.
+ * The schema is built and changed only by the migration list: numbered, ordered, add-only, and
+ * recorded in schema_version so each start applies just what the file has not seen yet. No table is
+ * dropped and no row is rewritten, so the rows already on disk stay exactly as they are and a
+ * column that arrives later is simply empty on the old rows. The one thing ever removed is the two
+ * MAC columns a previous version created, which no version reads any more.
  *
  * The rules that must hold no matter which page or script posts to the API live here as
  * constraints, not only as page validation: an employee name is unique, a WhatsApp number is
@@ -29,6 +32,7 @@ public final class Db implements AutoCloseable {
 
     private final Connection conn;
     private final Object lock = new Object();
+    private int migrationsApplied;
     private final boolean createdNew;
 
     public Db(Path file) throws SQLException {
@@ -40,14 +44,29 @@ public final class Db implements AutoCloseable {
                 st.execute("PRAGMA synchronous=NORMAL");
                 st.execute("PRAGMA busy_timeout=5000");
                 st.execute("PRAGMA foreign_keys=ON");
-                if (!existed) {
-                    createSchema(st);
+                if (existed) {
+                    // An existing database keeps its rows. The only thing ever taken away is the
+                    // two MAC columns a previous version created: they cannot be captured honestly
+                    // across a router, so no version reads them any more. Everything else the
+                    // schema needs arrives through the migration list below, which only adds.
+                    dropColumnIfPresent(st, "registrations", "router_mac");
+                    dropColumnIfPresent(st, "registrations", "device_mac");
                 }
-                // An existing database is opened and used exactly as it is: no table is dropped,
-                // no row is rewritten. The admin password is never stored here at all.
             }
+            applyMigrations();
         }
         this.createdNew = !existed;
+        // Close the file on the way out so SQLite folds its write-ahead log back into the .db.
+        // That is what makes "stop the program, then copy court-registration.db" a whole backup.
+        Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+            synchronized (lock) {
+                try {
+                    conn.close();
+                } catch (SQLException ignored) {
+                    // the process is leaving anyway
+                }
+            }
+        }, "db-close"));
     }
 
     private static void createSchema(Statement st) throws SQLException {
@@ -55,7 +74,9 @@ public final class Db implements AutoCloseable {
                 + "id INTEGER PRIMARY KEY AUTOINCREMENT,"
                 + "name TEXT NOT NULL,"
                 + "name_key TEXT NOT NULL UNIQUE,"
-                + "sort_order INTEGER NOT NULL DEFAULT 0)");
+                + "sort_order INTEGER NOT NULL DEFAULT 0,"
+                + "closed INTEGER NOT NULL DEFAULT 0,"
+                + "hidden INTEGER NOT NULL DEFAULT 0)");
         st.execute("CREATE TABLE IF NOT EXISTS registrations ("
                 + "id INTEGER PRIMARY KEY AUTOINCREMENT,"
                 + "court_id INTEGER NOT NULL,"
@@ -64,12 +85,187 @@ public final class Db implements AutoCloseable {
                 + "name_key TEXT NOT NULL UNIQUE,"
                 + "phone TEXT NOT NULL UNIQUE,"
                 + "router_gateway TEXT,"
-                + "router_mac TEXT,"
                 + "device_ip TEXT,"
-                + "device_mac TEXT,"
                 + "created_at TEXT NOT NULL)");
         st.execute("CREATE INDEX IF NOT EXISTS idx_registrations_device_ip ON registrations(device_ip)");
         st.execute("CREATE INDEX IF NOT EXISTS idx_registrations_court ON registrations(court_id)");
+    }
+
+    private static void dropColumnIfPresent(Statement st, String table, String column) {
+        try (ResultSet rs = st.executeQuery("PRAGMA table_info(" + table + ")")) {
+            boolean present = false;
+            while (rs.next()) {
+                if (column.equalsIgnoreCase(rs.getString("name"))) {
+                    present = true;
+                    break;
+                }
+            }
+            if (!present) return;
+        } catch (SQLException e) {
+            return;
+        }
+        try {
+            st.execute("ALTER TABLE " + table + " DROP COLUMN " + column);
+            System.out.println("[db] removed the unused column " + table + "." + column);
+        } catch (SQLException e) {
+            // An old SQLite without DROP COLUMN: the column simply stays and is ignored.
+            System.out.println("[db] could not remove " + table + "." + column + " (" + e.getMessage() + ")");
+        }
+    }
+
+    // -------------------------------------------------------------- migrations
+
+    /**
+     * One change to the schema. Migrations only ever ADD: a new column, a new table, a new index.
+     * Nothing is dropped and no table is rebuilt, so every existing row is untouched and a column
+     * that arrives late is simply empty on the rows written before it.
+     */
+    @FunctionalInterface
+    private interface Step {
+        void run(Connection conn) throws SQLException;
+    }
+
+    /** One numbered migration. A plain class: this project still compiles at Java 11. */
+    private static final class Migration {
+        private final int version;
+        private final String name;
+        private final Step step;
+
+        Migration(int version, String name, Step step) {
+            this.version = version;
+            this.name = name;
+            this.step = step;
+        }
+
+        int version() {
+            return version;
+        }
+
+        String name() {
+            return name;
+        }
+
+        Step step() {
+            return step;
+        }
+    }
+
+    /**
+     * The numbered, ordered list that ships inside the jar. A database records the versions it has
+     * seen in schema_version, so each start applies only what is new, in this order, one
+     * transaction each. To change the schema later, append a migration here with the next number:
+     * nothing already applied is ever re-run, and the rows already on disk stay as they are.
+     */
+    private static final List<Migration> MIGRATIONS = List.of(
+            new Migration(1, "tables and indexes", Db::m001InitialSchema),
+            new Migration(2, "courts.closed: a court closes after its first registration", Db::m002CourtClosed),
+            new Migration(3, "courts.hidden: hide a court from the registration dropdown", Db::m003CourtHidden));
+
+    /** The schema this build expects. */
+    public static int schemaVersion() {
+        return MIGRATIONS.get(MIGRATIONS.size() - 1).version();
+    }
+
+    private static void m001InitialSchema(Connection conn) throws SQLException {
+        try (Statement st = conn.createStatement()) {
+            createSchema(st);
+        }
+    }
+
+    private static void m002CourtClosed(Connection conn) throws SQLException {
+        if (!addColumnIfMissing(conn, "courts", "closed", "INTEGER NOT NULL DEFAULT 0")) return;
+        // The rule arrives with the column: a court that already has a registration is closed.
+        try (Statement st = conn.createStatement()) {
+            st.executeUpdate("UPDATE courts SET closed = 1"
+                    + " WHERE id IN (SELECT DISTINCT court_id FROM registrations)");
+        }
+    }
+
+    private static void m003CourtHidden(Connection conn) throws SQLException {
+        addColumnIfMissing(conn, "courts", "hidden", "INTEGER NOT NULL DEFAULT 0");
+    }
+
+    /**
+     * Adds a column unless the table already has it. A database that predates schema_version gets
+     * its columns through here without the ALTER failing on one that is already there.
+     * Returns true when the column was actually added by this call.
+     */
+    private static boolean addColumnIfMissing(Connection conn, String table, String column, String definition)
+            throws SQLException {
+        try (Statement st = conn.createStatement();
+             ResultSet rs = st.executeQuery("PRAGMA table_info(" + table + ")")) {
+            while (rs.next()) {
+                if (column.equalsIgnoreCase(rs.getString("name"))) return false;
+            }
+        }
+        try (Statement st = conn.createStatement()) {
+            st.execute("ALTER TABLE " + table + " ADD COLUMN " + column + " " + definition);
+        }
+        return true;
+    }
+
+    /** Applies every migration this file has not seen yet, in order, each in its own transaction. */
+    private void applyMigrations() {
+        synchronized (lock) {
+            try (Statement st = conn.createStatement()) {
+                st.execute("CREATE TABLE IF NOT EXISTS schema_version ("
+                        + "version INTEGER PRIMARY KEY,"
+                        + "name TEXT NOT NULL,"
+                        + "applied_at TEXT NOT NULL)");
+            } catch (SQLException e) {
+                throw new IllegalStateException("could not create schema_version", e);
+            }
+            Set<Integer> applied = new TreeSet<>();
+            try (Statement st = conn.createStatement();
+                 ResultSet rs = st.executeQuery("SELECT version FROM schema_version")) {
+                while (rs.next()) applied.add(rs.getInt(1));
+            } catch (SQLException e) {
+                throw new IllegalStateException("could not read schema_version", e);
+            }
+            int before = applied.size();
+            for (Migration m : MIGRATIONS) {
+                if (applied.contains(m.version())) continue;
+                boolean previous;
+                try {
+                    previous = conn.getAutoCommit();
+                    conn.setAutoCommit(false);
+                } catch (SQLException e) {
+                    throw new IllegalStateException("could not start migration " + m.version(), e);
+                }
+                try {
+                    m.step().run(conn);
+                    try (PreparedStatement ps = conn.prepareStatement(
+                            "INSERT INTO schema_version (version, name, applied_at) VALUES (?, ?, ?)")) {
+                        ps.setInt(1, m.version());
+                        ps.setString(2, m.name());
+                        ps.setString(3, java.time.OffsetDateTime.now().toString());
+                        ps.executeUpdate();
+                    }
+                    conn.commit();
+                    System.out.println("[db] applied migration " + m.version() + ": " + m.name());
+                } catch (SQLException e) {
+                    try {
+                        conn.rollback();
+                    } catch (SQLException ignored) {
+                        // the rollback failure is not the story; the migration failure is
+                    }
+                    throw new IllegalStateException(
+                            "migration " + m.version() + " (" + m.name() + ") failed: " + e.getMessage(), e);
+                } finally {
+                    try {
+                        conn.setAutoCommit(previous);
+                    } catch (SQLException ignored) {
+                        // leave the connection as it is
+                    }
+                }
+            }
+            this.migrationsApplied = MIGRATIONS.size() - before;
+        }
+    }
+
+    /** How many migrations ran on this start. */
+    public int migrationsApplied() {
+        return migrationsApplied;
     }
 
     /** True when this run created the database file from nothing. */
@@ -79,11 +275,41 @@ public final class Db implements AutoCloseable {
 
     // ------------------------------------------------------------------ courts
 
-    public List<Map<String, Object>> courts() {
+    /** Courts still open for a first registration: the ones the employee may pick. */
+    public List<Map<String, Object>> openCourts() {
+        return courtsWhere("WHERE closed = 0 AND hidden = 0");
+    }
+
+    /** Every court with its state and how many registrations it holds: the admin view. */
+    public List<Map<String, Object>> courtsWithStatus() {
         synchronized (lock) {
             List<Map<String, Object>> out = new ArrayList<>();
             try (PreparedStatement ps = conn.prepareStatement(
-                    "SELECT id, name FROM courts ORDER BY sort_order, id");
+                    "SELECT c.id, c.name, c.closed, c.hidden,"
+                            + " (SELECT COUNT(*) FROM registrations r WHERE r.court_id = c.id) AS registrations"
+                            + " FROM courts c ORDER BY c.sort_order, c.id");
+                 ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    Map<String, Object> row = new LinkedHashMap<>();
+                    row.put("id", rs.getLong("id"));
+                    row.put("name", rs.getString("name"));
+                    row.put("closed", rs.getInt("closed") != 0);
+                    row.put("hidden", rs.getInt("hidden") != 0);
+                    row.put("registrations", rs.getInt("registrations"));
+                    out.add(row);
+                }
+            } catch (SQLException e) {
+                throw new IllegalStateException("could not read courts", e);
+            }
+            return out;
+        }
+    }
+
+    private List<Map<String, Object>> courtsWhere(String where) {
+        synchronized (lock) {
+            List<Map<String, Object>> out = new ArrayList<>();
+            try (PreparedStatement ps = conn.prepareStatement(
+                    "SELECT id, name FROM courts " + where + " ORDER BY sort_order, id");
                  ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     Map<String, Object> row = new LinkedHashMap<>();
@@ -98,15 +324,42 @@ public final class Db implements AutoCloseable {
         }
     }
 
+    public void setCourtClosed(long id, boolean closed) {
+        synchronized (lock) {
+            try (PreparedStatement ps = conn.prepareStatement("UPDATE courts SET closed = ? WHERE id = ?")) {
+                ps.setInt(1, closed ? 1 : 0);
+                ps.setLong(2, id);
+                ps.executeUpdate();
+            } catch (SQLException e) {
+                throw new IllegalStateException("could not change the court state", e);
+            }
+        }
+    }
+
+    public void setCourtHidden(long id, boolean hidden) {
+        synchronized (lock) {
+            try (PreparedStatement ps = conn.prepareStatement("UPDATE courts SET hidden = ? WHERE id = ?")) {
+                ps.setInt(1, hidden ? 1 : 0);
+                ps.setLong(2, id);
+                ps.executeUpdate();
+            } catch (SQLException e) {
+                throw new IllegalStateException("could not change the court visibility", e);
+            }
+        }
+    }
+
     public Map<String, Object> court(long id) {
         synchronized (lock) {
-            try (PreparedStatement ps = conn.prepareStatement("SELECT id, name FROM courts WHERE id = ?")) {
+            try (PreparedStatement ps = conn.prepareStatement(
+                    "SELECT id, name, closed, hidden FROM courts WHERE id = ?")) {
                 ps.setLong(1, id);
                 try (ResultSet rs = ps.executeQuery()) {
                     if (!rs.next()) return null;
                     Map<String, Object> row = new LinkedHashMap<>();
                     row.put("id", rs.getLong("id"));
                     row.put("name", rs.getString("name"));
+                    row.put("closed", rs.getInt("closed") != 0);
+                    row.put("hidden", rs.getInt("hidden") != 0);
                     return row;
                 }
             } catch (SQLException e) {
@@ -129,6 +382,18 @@ public final class Db implements AutoCloseable {
     /** Replaces the whole court list. Registrations keep their court name snapshot, so history survives edits. */
     public void replaceCourts(List<String> names) throws SQLException {
         synchronized (lock) {
+            // Which courts are closed travels with the court's name, so re-reading courts.csv on a
+            // restart must not reopen everything that was already registered.
+            Map<String, Integer> closedByKey = new LinkedHashMap<>();
+            Map<String, Integer> hiddenByKey = new LinkedHashMap<>();
+            try (Statement st = conn.createStatement();
+                 ResultSet rs = st.executeQuery("SELECT name_key, closed, hidden FROM courts")) {
+                while (rs.next()) {
+                    closedByKey.put(rs.getString("name_key"), rs.getInt("closed"));
+                    hiddenByKey.put(rs.getString("name_key"), rs.getInt("hidden"));
+                }
+            }
+
             boolean previous = conn.getAutoCommit();
             conn.setAutoCommit(false);
             try (Statement st = conn.createStatement()) {
@@ -137,13 +402,17 @@ public final class Db implements AutoCloseable {
             // Explicit ids keep the list stable across restarts, so a page left open on a court PC
             // keeps pointing at the same court after courts.csv is edited and the app restarts.
             try (PreparedStatement ps = conn.prepareStatement(
-                    "INSERT OR IGNORE INTO courts (id, name, name_key, sort_order) VALUES (?, ?, ?, ?)")) {
+                    "INSERT OR IGNORE INTO courts (id, name, name_key, sort_order, closed, hidden)"
+                            + " VALUES (?, ?, ?, ?, ?, ?)")) {
                 int order = 0;
                 for (String name : names) {
+                    String key = Validation.nameKey(name);
                     ps.setInt(1, order + 1);
                     ps.setString(2, name);
-                    ps.setString(3, Validation.nameKey(name));
+                    ps.setString(3, key);
                     ps.setInt(4, order);
+                    ps.setInt(5, closedByKey.getOrDefault(key, 0));
+                    ps.setInt(6, hiddenByKey.getOrDefault(key, 0));
                     order++;
                     ps.addBatch();
                 }
@@ -151,6 +420,220 @@ public final class Db implements AutoCloseable {
             }
             conn.commit();
             conn.setAutoCommit(previous);
+        }
+    }
+
+    /**
+     * A court he adds from the admin page. Its id goes after the highest one in use, so ids stay
+     * stable and a page left open on a court PC keeps pointing at the same court.
+     * Returns the new id, or null when a court with that name already exists.
+     */
+    public Long addCourt(String name) {
+        synchronized (lock) {
+            String key = Validation.nameKey(name);
+            try {
+                if (courtByNameKey(key) != null) return null;
+                long id;
+                int order;
+                try (Statement st = conn.createStatement();
+                     ResultSet rs = st.executeQuery("SELECT COALESCE(MAX(id), 0) AS mx,"
+                             + " COALESCE(MAX(sort_order), -1) AS mo FROM courts")) {
+                    rs.next();
+                    id = rs.getLong("mx") + 1;
+                    order = rs.getInt("mo") + 1;
+                }
+                try (PreparedStatement ps = conn.prepareStatement(
+                        "INSERT INTO courts (id, name, name_key, sort_order, closed, hidden)"
+                                + " VALUES (?, ?, ?, ?, 0, 0)")) {
+                    ps.setLong(1, id);
+                    ps.setString(2, name);
+                    ps.setString(3, key);
+                    ps.setInt(4, order);
+                    ps.executeUpdate();
+                }
+                return id;
+            } catch (SQLException e) {
+                throw new IllegalStateException("could not add the court", e);
+            }
+        }
+    }
+
+    /** Renames a court. False when another court already carries that name. */
+    public boolean renameCourt(long id, String name) {
+        synchronized (lock) {
+            String key = Validation.nameKey(name);
+            try {
+                Map<String, Object> other = courtByNameKey(key);
+                if (other != null && ((Number) other.get("id")).longValue() != id) return false;
+                try (PreparedStatement ps = conn.prepareStatement(
+                        "UPDATE courts SET name = ?, name_key = ? WHERE id = ?")) {
+                    ps.setString(1, name);
+                    ps.setString(2, key);
+                    ps.setLong(3, id);
+                    return ps.executeUpdate() > 0;
+                }
+            } catch (SQLException e) {
+                throw new IllegalStateException("could not rename the court", e);
+            }
+        }
+    }
+
+    /**
+     * Deletes a court. Refused while it still has registrations: those rows are the record he
+     * keeps, and a court that disappears would leave them without a home in the filter list.
+     */
+    public String deleteCourt(long id) {
+        synchronized (lock) {
+            try (PreparedStatement count = conn.prepareStatement(
+                    "SELECT COUNT(*) FROM registrations WHERE court_id = ?")) {
+                count.setLong(1, id);
+                try (ResultSet rs = count.executeQuery()) {
+                    if (rs.next() && rs.getInt(1) > 0) return "has_records";
+                }
+                try (PreparedStatement ps = conn.prepareStatement("DELETE FROM courts WHERE id = ?")) {
+                    ps.setLong(1, id);
+                    return ps.executeUpdate() > 0 ? "deleted" : "missing";
+                }
+            } catch (SQLException e) {
+                throw new IllegalStateException("could not delete the court", e);
+            }
+        }
+    }
+
+    private Map<String, Object> courtByNameKey(String nameKey) {
+        synchronized (lock) {
+            try (PreparedStatement ps = conn.prepareStatement(
+                    "SELECT id, name FROM courts WHERE name_key = ?")) {
+                ps.setString(1, nameKey);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) return null;
+                    Map<String, Object> row = new LinkedHashMap<>();
+                    row.put("id", rs.getLong("id"));
+                    row.put("name", rs.getString("name"));
+                    return row;
+                }
+            } catch (SQLException e) {
+                throw new IllegalStateException("could not read court", e);
+            }
+        }
+    }
+
+    /**
+     * Re-reads the court file: adds the names that are new, keeps the state of the ones already
+     * there, and drops the ones that left the file. A court that left the file but still holds
+     * registrations is kept, closed and hidden, so its history keeps its home.
+     * Returns {added, kept, removed, heldBack}.
+     */
+    public int[] syncCourts(List<String> names) throws SQLException {
+        synchronized (lock) {
+            Map<String, Long> idsByKey = new LinkedHashMap<>();
+            Map<String, Integer> recordsByKey = new LinkedHashMap<>();
+            long nextId = 1;
+            int order = 0;
+            try (Statement st = conn.createStatement();
+                 ResultSet rs = st.executeQuery("SELECT c.name_key, c.id, c.sort_order,"
+                         + " (SELECT COUNT(*) FROM registrations r WHERE r.court_id = c.id) AS n"
+                         + " FROM courts c")) {
+                while (rs.next()) {
+                    idsByKey.put(rs.getString("name_key"), rs.getLong("id"));
+                    recordsByKey.put(rs.getString("name_key"), rs.getInt("n"));
+                    nextId = Math.max(nextId, rs.getLong("id") + 1);
+                    order = Math.max(order, rs.getInt("sort_order") + 1);
+                }
+            }
+            List<String> wanted = new ArrayList<>();
+            for (String name : names) wanted.add(Validation.nameKey(name));
+
+            int added = 0;
+            int kept = 0;
+            int removed = 0;
+            int heldBack = 0;
+
+            boolean previous = conn.getAutoCommit();
+            conn.setAutoCommit(false);
+            try {
+                for (String name : names) {
+                    String key = Validation.nameKey(name);
+                    if (idsByKey.containsKey(key)) {
+                        kept++;
+                        continue;
+                    }
+                    try (PreparedStatement ps = conn.prepareStatement(
+                            "INSERT INTO courts (id, name, name_key, sort_order, closed, hidden)"
+                                    + " VALUES (?, ?, ?, ?, 0, 0)")) {
+                        ps.setLong(1, nextId++);
+                        ps.setString(2, name);
+                        ps.setString(3, key);
+                        ps.setInt(4, order++);
+                        ps.executeUpdate();
+                    }
+                    added++;
+                }
+                for (Map.Entry<String, Long> e : idsByKey.entrySet()) {
+                    if (wanted.contains(e.getKey())) continue;
+                    if (recordsByKey.getOrDefault(e.getKey(), 0) > 0) {
+                        try (PreparedStatement ps = conn.prepareStatement(
+                                "UPDATE courts SET closed = 1, hidden = 1 WHERE id = ?")) {
+                            ps.setLong(1, e.getValue());
+                            ps.executeUpdate();
+                        }
+                        heldBack++;
+                    } else {
+                        try (PreparedStatement ps = conn.prepareStatement("DELETE FROM courts WHERE id = ?")) {
+                            ps.setLong(1, e.getValue());
+                            ps.executeUpdate();
+                        }
+                        removed++;
+                    }
+                }
+                conn.commit();
+            } catch (SQLException e) {
+                conn.rollback();
+                throw e;
+            } finally {
+                conn.setAutoCommit(previous);
+            }
+            return new int[] {added, kept, removed, heldBack};
+        }
+    }
+
+    /** The numbers at the top of the admin page: courts, employees and today's saves. */
+    public Map<String, Object> summary() {
+        synchronized (lock) {
+            Map<String, Object> out = new LinkedHashMap<>();
+            try (Statement st = conn.createStatement()) {
+                try (ResultSet rs = st.executeQuery("SELECT COUNT(*) FROM courts")) {
+                    rs.next();
+                    out.put("courtsTotal", rs.getInt(1));
+                }
+                try (ResultSet rs = st.executeQuery("SELECT COUNT(DISTINCT court_id) FROM registrations")) {
+                    rs.next();
+                    out.put("courtsRegistered", rs.getInt(1));
+                }
+                try (ResultSet rs = st.executeQuery("SELECT COUNT(*) FROM registrations")) {
+                    rs.next();
+                    out.put("employees", rs.getInt(1));
+                }
+                try (ResultSet rs = st.executeQuery("SELECT COUNT(*) FROM courts WHERE closed = 0 AND hidden = 0")) {
+                    rs.next();
+                    out.put("courtsOpen", rs.getInt(1));
+                }
+            } catch (SQLException e) {
+                throw new IllegalStateException("could not read the summary", e);
+            }
+            // created_at carries the court PC's local date, so a plain prefix compare is the
+            // same day he sees on the saved card.
+            try (PreparedStatement ps = conn.prepareStatement(
+                    "SELECT COUNT(*) FROM registrations WHERE substr(created_at, 1, 10) = ?")) {
+                ps.setString(1, java.time.LocalDate.now().toString());
+                try (ResultSet rs = ps.executeQuery()) {
+                    rs.next();
+                    out.put("today", rs.getInt(1));
+                }
+            } catch (SQLException e) {
+                throw new IllegalStateException("could not count today's saves", e);
+            }
+            return out;
         }
     }
 
@@ -181,42 +664,76 @@ public final class Db implements AutoCloseable {
         }
     }
 
+    /** One employee, saved on its own. */
     public Map<String, Object> insert(long courtId, String courtName, String employeeName, String nameKey,
-                                      String phone, String gateway, String routerMac, String deviceIp,
-                                      String deviceMac, String createdAt) throws SQLException {
+                                      String phone, String gateway, String deviceIp, String createdAt)
+            throws SQLException {
         synchronized (lock) {
-            try (PreparedStatement ps = conn.prepareStatement(
-                    "INSERT INTO registrations (court_id, court_name, employee_name, name_key, phone,"
-                            + " router_gateway, router_mac, device_ip, device_mac, created_at)"
-                            + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                    Statement.RETURN_GENERATED_KEYS)) {
-                ps.setLong(1, courtId);
-                ps.setString(2, courtName);
-                ps.setString(3, employeeName);
-                ps.setString(4, nameKey);
-                ps.setString(5, phone);
-                ps.setString(6, gateway);
-                ps.setString(7, routerMac);
-                ps.setString(8, deviceIp);
-                ps.setString(9, deviceMac);
-                ps.setString(10, createdAt);
-                ps.executeUpdate();
-                long id;
-                try (ResultSet keys = ps.getGeneratedKeys()) {
-                    id = keys.next() ? keys.getLong(1) : -1L;
+            return insertOne(courtId, courtName, employeeName, nameKey, phone, gateway, deviceIp, createdAt);
+        }
+    }
+
+    /**
+     * Several employees for one court in a single visit: one transaction, so either every row is
+     * stored or none is. A unique-constraint violation rolls the whole batch back.
+     */
+    public List<Map<String, Object>> insertBatch(long courtId, String courtName,
+                                                 List<String[]> people, String gateway, String deviceIp,
+                                                 String createdAt) throws SQLException {
+        synchronized (lock) {
+            boolean previous = conn.getAutoCommit();
+            conn.setAutoCommit(false);
+            try {
+                List<Map<String, Object>> out = new ArrayList<>();
+                for (String[] person : people) {
+                    out.add(insertOne(courtId, courtName, person[0], person[1], person[2],
+                            gateway, deviceIp, createdAt));
                 }
-                Map<String, Object> row = new LinkedHashMap<>();
-                row.put("id", id);
-                row.put("court", courtName);
-                row.put("employee_name", employeeName);
-                row.put("phone", phone);
-                row.put("router_gateway", gateway);
-                row.put("router_mac", routerMac);
-                row.put("device_ip", deviceIp);
-                row.put("device_mac", deviceMac);
-                row.put("created_at", createdAt);
-                return row;
+                conn.commit();
+                return out;
+            } catch (SQLException e) {
+                conn.rollback();
+                throw e;
+            } finally {
+                conn.setAutoCommit(previous);
             }
+        }
+    }
+
+    private Map<String, Object> insertOne(long courtId, String courtName, String employeeName, String nameKey,
+                                          String phone, String gateway, String deviceIp, String createdAt)
+            throws SQLException {
+        try (PreparedStatement ps = conn.prepareStatement(
+                "INSERT INTO registrations (court_id, court_name, employee_name, name_key, phone,"
+                        + " router_gateway, device_ip, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                Statement.RETURN_GENERATED_KEYS)) {
+            ps.setLong(1, courtId);
+            ps.setString(2, courtName);
+            ps.setString(3, employeeName);
+            ps.setString(4, nameKey);
+            ps.setString(5, phone);
+            ps.setString(6, gateway);
+            ps.setString(7, deviceIp);
+            ps.setString(8, createdAt);
+            ps.executeUpdate();
+            // A court closes as soon as it has a registration; the admin can reopen it.
+            try (PreparedStatement close = conn.prepareStatement("UPDATE courts SET closed = 1 WHERE id = ?")) {
+                close.setLong(1, courtId);
+                close.executeUpdate();
+            }
+            long id;
+            try (ResultSet keys = ps.getGeneratedKeys()) {
+                id = keys.next() ? keys.getLong(1) : -1L;
+            }
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("id", id);
+            row.put("court", courtName);
+            row.put("employee_name", employeeName);
+            row.put("phone", phone);
+            row.put("router_gateway", gateway);
+            row.put("device_ip", deviceIp);
+            row.put("created_at", createdAt);
+            return row;
         }
     }
 
@@ -367,9 +884,7 @@ public final class Db implements AutoCloseable {
         row.put("employee_name", rs.getString("employee_name"));
         row.put("phone", rs.getString("phone"));
         row.put("router_gateway", rs.getString("router_gateway"));
-        row.put("router_mac", rs.getString("router_mac"));
         row.put("device_ip", rs.getString("device_ip"));
-        row.put("device_mac", rs.getString("device_mac"));
         row.put("created_at", rs.getString("created_at"));
         return row;
     }

@@ -1,0 +1,94 @@
+/* ============================================================
+   زر الدعم الفني العائم — نفس هوية «وزارتي»: ذهبي، دائري، بظل.
+   يعمل على كل صفحات الموقع: التسجيل، شاشة البداية، شاشة كلمة
+   المرور، ولوحة الإدارة. السكربت هو اللي بيرسمه، فمفيش HTML هنا.
+   ============================================================ */
+.sp-wrap {
+  position: fixed;
+  z-index: 80;
+  width: 58px;
+  height: 58px;
+  font-family: "JF Flat", "Segoe UI", Tahoma, Arial, sans-serif;
+  direction: rtl;
+}
+.sp-btn {
+  width: 58px;
+  height: 58px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: #AD8D42;
+  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: grab;
+  touch-action: none;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, .28), 0 0 0 4px rgba(255, 255, 255, .55);
+  transition: background .15s ease, transform .15s ease;
+}
+.sp-btn:hover { background: #8C7133; }
+.sp-btn:active { cursor: grabbing; }
+.sp-btn:focus-visible { outline: 3px solid #4C5717; outline-offset: 3px; }
+.sp-btn svg { width: 28px; height: 28px; display: block; pointer-events: none; }
+
+.sp-panel {
+  position: absolute;
+  width: 286px;
+  background: #fff;
+  border-radius: 16px;
+  border-top: 5px solid #000;
+  border-bottom: 5px solid #AD8D42;
+  box-shadow: 3px 3px 6px rgba(34, 34, 34, .25), 0 18px 40px rgba(0, 0, 0, .18);
+  padding: 14px 16px 12px;
+  box-sizing: border-box;
+}
+.sp-panel[hidden] { display: none; }
+.sp-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.sp-title { font-size: 16px; font-weight: 700; color: #000; }
+.sp-close {
+  border: 0;
+  background: #F7F4EC;
+  color: #4C5717;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+  font-family: inherit;
+}
+.sp-close:hover { background: #E6DCC4; }
+.sp-sub { margin: 4px 0 12px; font-size: 12.5px; color: #6B6B6B; line-height: 1.7; }
+.sp-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 10px;
+  margin-bottom: 8px;
+  border: 1px solid #E6DCC4;
+  border-radius: 12px;
+  text-decoration: none;
+  color: #333;
+  background: #F7F4EC;
+  transition: background .15s ease, border-color .15s ease;
+}
+.sp-row:hover { background: #F2F5E6; border-color: #CBD3A8; }
+.sp-row:last-child { margin-bottom: 2px; }
+.sp-ic {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 34px;
+  color: #fff;
+  background: #AD8D42;
+}
+.sp-ic.wa { background: #25D366; }
+.sp-ic.ph { background: #4C5717; }
+.sp-ic svg { width: 18px; height: 18px; display: block; }
+.sp-txt { display: flex; flex-direction: column; line-height: 1.5; }
+.sp-txt b { font-size: 14px; color: #000; font-weight: 700; }
+.sp-num { font-size: 13px; color: #4C5717; direction: ltr; unicode-bidi: embed; font-weight: 700; }

@@ -11,6 +11,8 @@
 <link rel="preload" as="image" href="/assets/emblem.png">
 <link rel="preload" as="font" type="font/woff" href="/assets/jf-flat.woff" crossorigin>
 <link rel="stylesheet" href="/assets/notie.css">
+<link rel="stylesheet" href="/assets/support.css">
+<script src="/assets/support.js" defer></script>
 <style>
   @font-face {
     font-family: "JF Flat";
@@ -56,6 +58,10 @@
   }
 
   .page {
+    /* a short page still pushes the footer clear of the gold band */
+    display: flex;
+    flex-direction: column;
+    min-height: calc(29vh + 250px);
     position: relative;
     z-index: 2;
     max-width: 560px;
@@ -139,7 +145,31 @@
   }
   #againBtn:hover { background: var(--cream); }
 
-  .foot { margin-top: 18px; text-align: center; color: var(--muted); font-size: 12.5px; line-height: 1.7; }
+  /* ---------- صفوف الموظفين ---------- */
+  .person {
+    border: 1px solid var(--cream-line); border-radius: 12px;
+    padding: 10px 14px 2px; margin: 0 0 12px; background: #fff;
+  }
+  .person.bad { border-color: #B3261E; box-shadow: 0 0 0 3px rgba(179, 38, 30, .12); }
+  .person-head { display: flex; align-items: center; justify-content: space-between; margin: 0 0 8px; }
+  .person-no { font-size: 13px; font-weight: 700; color: var(--gold-dark); }
+  .person .remove {
+    width: 28px; height: 28px; padding: 0;
+    display: flex; align-items: center; justify-content: center;
+    background: #fff; border: 1px solid #E7C6B8; border-radius: 50%;
+    color: #B3261E; font-size: 17px; line-height: 1;
+  }
+  .person .remove:hover { background: #FBEDE7; }
+  .person .remove[hidden] { display: none; }
+  .person .field { margin-bottom: 12px; }
+  .person .hint { margin: 4px 0 8px; }
+  #addRow {
+    width: 100%; height: 48px; margin: 2px 0 14px;
+    background: #fff; color: var(--olive); border: 1.5px dashed var(--gold-light);
+  }
+  #addRow:hover { background: var(--cream); }
+
+  .foot { margin-top: auto; padding-top: 18px; text-align: center; color: var(--muted); font-size: 12.5px; line-height: 1.7; }
   .foot .who { color: var(--olive); font-weight: 700; }
 
   /* ============ شاشة البداية ============ */
@@ -236,19 +266,23 @@
         </select>
       </div>
 
-      <div class="field">
-        <label for="name">اسم الموظف <span class="req">*</span></label>
-        <input id="name" type="text" maxlength="80" autocomplete="name" placeholder="الاسم كما هو في العمل" required>
-      </div>
+      <div class="people" id="people"></div>
 
-      <div class="field">
-        <label for="phone">رقم الواتساب <span class="req">*</span></label>
-        <input id="phone" type="tel" inputmode="numeric" maxlength="11" autocomplete="tel" placeholder="01xxxxxxxxx" required>
-        <p class="hint" id="phoneHint">11 رقم بالظبط، من غير مسافات.</p>
-      </div>
+      <button id="addRow" type="button">+ إضافة موظف آخر لنفس المحكمة</button>
 
       <button id="save" type="submit">حفظ</button>
     </form>
+  </section>
+
+  <section class="card" id="closedCard" hidden>
+    <div class="done">
+      <div class="done-title">
+        <img class="done-icon" src="/assets/scales.png" alt="">
+        <h2>كل المحاكم مسجّلة</h2>
+      </div>
+      <p class="lead">المحكمة اتسجلت بالفعل، ومفيش محكمة مفتوحة للتسجيل دلوقتي.</p>
+      <p class="lead">لو محتاج تسجّل موظف تاني، كلّم المسؤول.</p>
+    </div>
   </section>
 
   <section class="card" id="doneCard" hidden>
@@ -260,7 +294,7 @@
       <table>
         <tbody id="doneBody"></tbody>
       </table>
-      <button id="againBtn" type="button">تسجيل موظف آخر على نفس الجهاز</button>
+      <button id="againBtn" type="button">تسجيل موظفين آخرين على نفس الجهاز</button>
     </div>
   </section>
 
@@ -319,24 +353,16 @@
   var form = document.getElementById('form');
   var formCard = document.getElementById('formCard');
   var doneCard = document.getElementById('doneCard');
+  var closedCard = document.getElementById('closedCard');
   var doneBody = document.getElementById('doneBody');
   var courtSel = document.getElementById('court');
-  var nameIn = document.getElementById('name');
-  var phoneIn = document.getElementById('phone');
+  var peopleBox = document.getElementById('people');
+  var addRowBtn = document.getElementById('addRow');
   var saveBtn = document.getElementById('save');
   var againBtn = document.getElementById('againBtn');
-  var phoneHint = document.getElementById('phoneHint');
 
-  var labels = {
-    court: 'المحكمة',
-    employee_name: 'اسم الموظف',
-    phone: 'رقم الواتساب',
-    router_gateway: 'الراوتر جيت واي',
-    router_mac: 'ماك الراوتر',
-    device_ip: 'آي بي الجهاز',
-    device_mac: 'ماك الجهاز'
-  };
-  var monoFields = { router_gateway: 1, router_mac: 1, device_ip: 1, device_mac: 1, phone: 1 };
+  var MAX_PEOPLE = 25;
+  var rows = [];
 
   function toAsciiDigits(value) {
     var out = '';
@@ -358,8 +384,84 @@
   function setBusy(busy) {
     saveBtn.disabled = busy;
     saveBtn.textContent = busy ? 'جاري الحفظ…' : 'حفظ';
+    addRowBtn.disabled = busy;
   }
 
+  /* ---------- صفوف الموظفين ---------- */
+  function addPerson(focus) {
+    var wrap = document.createElement('div');
+    wrap.className = 'person';
+    wrap.innerHTML = ''
+      + '<div class="person-head"><span class="person-no">موظف</span>'
+      + '<button type="button" class="remove" title="حذف هذا الصف" hidden>&times;</button></div>'
+      + '<div class="field"><label>اسم الموظف <span class="req">*</span></label>'
+      + '<input class="p-name" type="text" maxlength="80" autocomplete="off" placeholder="الاسم كما هو في العمل"></div>'
+      + '<div class="field"><label>رقم الواتساب <span class="req">*</span></label>'
+      + '<input class="p-phone" type="tel" inputmode="numeric" maxlength="11" autocomplete="off" placeholder="01xxxxxxxxx">'
+      + '<p class="hint">11 رقم بالظبط، من غير مسافات.</p></div>';
+    peopleBox.appendChild(wrap);
+
+    var row = {
+      el: wrap,
+      name: wrap.querySelector('.p-name'),
+      phone: wrap.querySelector('.p-phone'),
+      hint: wrap.querySelector('.hint'),
+      remove: wrap.querySelector('.remove')
+    };
+    rows.push(row);
+
+    row.phone.addEventListener('input', function () {
+      var clean = toAsciiDigits(this.value).replace(/[^0-9]/g, '').slice(0, 11);
+      if (this.value !== clean) this.value = clean;
+      var n = clean.length;
+      if (n === 0) row.hint.textContent = '11 رقم بالظبط، من غير مسافات.';
+      else if (n < 11) row.hint.textContent = 'ناقص ' + (11 - n) + ' رقم.';
+      else row.hint.textContent = 'الرقم مظبوط: 11 رقم.';
+      row.el.classList.remove('bad');
+    });
+    row.name.addEventListener('input', function () { row.el.classList.remove('bad'); });
+    row.remove.addEventListener('click', function () {
+      if (rows.length === 1) return;
+      var at = rows.indexOf(row);
+      rows.splice(at, 1);
+      if (wrap.parentNode) wrap.parentNode.removeChild(wrap);
+      renumber();
+      if (rows.length) rows[rows.length - 1].name.focus();
+    });
+
+    renumber();
+    if (focus) row.name.focus();
+    return row;
+  }
+
+  function renumber() {
+    for (var i = 0; i < rows.length; i++) {
+      rows[i].el.querySelector('.person-no').textContent = 'موظف ' + (i + 1);
+      rows[i].remove.hidden = rows.length === 1;
+    }
+    addRowBtn.style.display = rows.length >= MAX_PEOPLE ? 'none' : '';
+  }
+
+  function markRow(index) {
+    if (index < 1 || index > rows.length) return;
+    var row = rows[index - 1];
+    row.el.classList.add('bad');
+    scrollToElement(row.el);
+    row.name.focus();
+  }
+
+  function collect() {
+    var out = [];
+    for (var i = 0; i < rows.length; i++) {
+      out.push({
+        name: rows[i].name.value.replace(/\s+/g, ' ').replace(/^ | $/g, ''),
+        phone: rows[i].phone.value
+      });
+    }
+    return out;
+  }
+
+  /* ---------- البيانات ---------- */
   function loadCourts() {
     var request = new XMLHttpRequest();
     request.open('GET', '/api/courts', true);
@@ -372,38 +474,44 @@
       var data;
       try { data = JSON.parse(request.responseText); } catch (e) { data = null; }
       var courts = (data && data.courts) || [];
+
+      while (courtSel.options.length > 1) courtSel.remove(1);
       for (var i = 0; i < courts.length; i++) {
         var option = document.createElement('option');
         option.value = String(courts[i].id);
         option.textContent = courts[i].name;
         courtSel.appendChild(option);
       }
+
+      /* كل المحاكم اتسجلت: مفيش حاجة تتسجل، والصفحة تقول للموظف يكلّم المسؤول. */
       if (courts.length === 0) {
-        notify(WARNING, 'قائمة المحاكم فاضية. افتح ملف courts.csv اللي جانب البرنامج، اكتب أسماء المحاكم، وأعد تشغيل البرنامج.');
+        formCard.hidden = true;
+        doneCard.hidden = true;
+        closedCard.hidden = false;
+        return;
       }
+      closedCard.hidden = true;
+      formCard.hidden = false;
     };
     request.send();
   }
 
-  phoneIn.addEventListener('input', function () {
-    var clean = toAsciiDigits(this.value).replace(/[^0-9]/g, '').slice(0, 11);
-    if (this.value !== clean) this.value = clean;
-    if (clean.length === 0) phoneHint.textContent = '11 رقم بالظبط، من غير مسافات.';
-    else if (clean.length < 11) phoneHint.textContent = 'ناقص ' + (11 - clean.length) + ' رقم.';
-    else phoneHint.textContent = 'الرقم مظبوط: 11 رقم.';
-  });
-
   function submit(confirmDevice) {
     var courtId = courtSel.value;
-    var name = nameIn.value.replace(/\s+/g, ' ').replace(/^ | $/g, '');
-    var phone = phoneIn.value;
-
     if (!courtId) { notify(WARNING, 'اختر المحكمة الأول.'); courtSel.focus(); return; }
-    if (name.length < 2) { notify(WARNING, 'اكتب اسم الموظف.'); nameIn.focus(); return; }
-    if (phone.length !== 11) {
-      notify(ERROR, 'رقم الواتساب لازم يكون 11 رقم بالظبط، أرقام إنجليزي من غير مسافات.');
-      phoneIn.focus();
-      return;
+
+    var people = collect();
+    for (var i = 0; i < people.length; i++) {
+      if (people[i].name.length < 2) {
+        markRow(i + 1);
+        notify(WARNING, 'اكتب اسم الموظف في الصف ' + (i + 1) + '.');
+        return;
+      }
+      if (people[i].phone.length !== 11) {
+        markRow(i + 1);
+        notify(ERROR, 'رقم الواتساب في الصف ' + (i + 1) + ' لازم يكون 11 رقم بالظبط.');
+        return;
+      }
     }
 
     setBusy(true);
@@ -426,64 +534,115 @@
         return;
       }
       if (body.ok) {
-        notify(SUCCESS, 'تم حفظ بيانات الموظف بنجاح');
-        showDone(body.record);
+        var records = body.records || (body.record ? [body.record] : []);
+        notify(SUCCESS, records.length > 1
+          ? 'تم حفظ بيانات ' + records.length + ' موظفين بنجاح'
+          : 'تم حفظ بيانات الموظف بنجاح');
+        showDone(records);
         return;
       }
       if (body.code === 'device_registered') {
         confirmDialog(
-          body.message || 'الجهاز ده مسجّل قبل كده باسم موظف تاني. تحب تسجّل موظف تاني على نفس الجهاز؟',
+          body.message || 'الجهاز ده مسجّل قبل كده باسم موظف تاني. تحب تسجّل على نفس الجهاز؟',
           'تأكيد التسجيل',
           function () { submit(true); }
         );
         return;
       }
+      if (body.code === 'court_closed' || body.code === 'court_hidden') {
+        notify(ERROR, body.message || 'المحكمة دي اتسجلت بالفعل. كلّم المسؤول.');
+        loadCourts();
+        return;
+      }
+      if (body.row) markRow(body.row);
       notify(ERROR, body.message || 'تعذر الحفظ. راجع البيانات وحاول تاني.');
     };
     request.send(JSON.stringify({
       courtId: Number(courtId),
-      name: name,
-      phone: phone,
+      employees: people,
       confirmDevice: !!confirmDevice
     }));
   }
 
-  function showDone(record) {
+  function prettyWhen(value) {
+    if (!value) return '';
+    var text = String(value).replace('T', ' ');
+    var cut = text.indexOf('.');
+    if (cut > 0) {
+      var rest = text.slice(cut);
+      var plus = rest.indexOf('+');
+      var zulu = rest.indexOf('Z');
+      var end = plus >= 0 ? plus : (zulu >= 0 ? zulu : rest.length);
+      text = text.slice(0, cut) + rest.slice(end);
+    }
+    return text.length > 16 ? text.slice(0, 16) : text;
+  }
+
+  function addLine(label, value, mono, missingText) {
+    var row = document.createElement('tr');
+    var th = document.createElement('th');
+    th.textContent = label;
+    var td = document.createElement('td');
+    if (value) {
+      td.textContent = value;
+      td.className = (mono ? 'mono' : 'rtl');
+    } else {
+      td.className = 'rtl';
+      var span = document.createElement('span');
+      span.className = 'none';
+      span.textContent = missingText || 'لم يُتعرف عليه تلقائيًا';
+      td.appendChild(span);
+    }
+    row.appendChild(th);
+    row.appendChild(td);
+    doneBody.appendChild(row);
+  }
+
+  function showDone(records) {
     doneBody.innerHTML = '';
-    var order = ['court', 'employee_name', 'phone', 'router_gateway', 'router_mac', 'device_ip', 'device_mac'];
-    for (var i = 0; i < order.length; i++) {
-      var key = order[i];
-      var value = record[key];
+    if (!records.length) return;
+    var first = records[0];
+
+    for (var i = 0; i < records.length; i++) {
+      var record = records[i];
       var row = document.createElement('tr');
       var th = document.createElement('th');
-      th.textContent = labels[key];
+      th.textContent = records.length > 1 ? ('الموظف ' + (i + 1)) : 'اسم الموظف';
       var td = document.createElement('td');
-      if (value) {
-        td.textContent = value;
-        td.className = (monoFields[key] ? 'mono' : 'rtl');
-      } else {
-        td.className = 'rtl';
-        var span = document.createElement('span');
-        span.className = 'none';
-        span.textContent = 'لم يُتعرف عليه تلقائيًا';
-        td.appendChild(span);
-      }
+      td.className = 'rtl';
+      var name = document.createElement('div');
+      name.textContent = record.employee_name;
+      name.style.fontWeight = '700';
+      var phone = document.createElement('div');
+      phone.className = 'mono';
+      phone.textContent = record.phone;
+      td.appendChild(name);
+      td.appendChild(phone);
       row.appendChild(th);
       row.appendChild(td);
       doneBody.appendChild(row);
     }
+
+    addLine('المحكمة', first.court, false);
+    addLine('بوابة الشبكة', first.router_gateway, true);
+    addLine('آي بي الجهاز', first.device_ip, true);
+    addLine('وقت التسجيل', prettyWhen(first.created_at), true);
+
     formCard.hidden = true;
     doneCard.hidden = false;
     scrollToElement(doneCard);
   }
 
   function resetForNext() {
-    nameIn.value = '';
-    phoneIn.value = '';
-    phoneHint.textContent = '11 رقم بالظبط، من غير مسافات.';
+    for (var i = 0; i < rows.length; i++) {
+      if (rows[i].el.parentNode) rows[i].el.parentNode.removeChild(rows[i].el);
+    }
+    rows = [];
+    addPerson(false);
     doneCard.hidden = true;
     formCard.hidden = false;
-    nameIn.focus();
+    addRowBtn.style.display = '';
+    rows[0].name.focus();
     scrollToElement(formCard);
   }
 
@@ -491,8 +650,16 @@
     event.preventDefault();
     submit(false);
   });
+  addRowBtn.addEventListener('click', function () {
+    if (rows.length >= MAX_PEOPLE) {
+      notify(WARNING, 'أقصى عدد موظفين في المرة الواحدة ' + MAX_PEOPLE + '.');
+      return;
+    }
+    addPerson(true);
+  });
   againBtn.addEventListener('click', resetForNext);
 
+  addPerson(false);
   loadCourts();
 })();
 </script>
