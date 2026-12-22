@@ -97,6 +97,10 @@ public final class NetInfo {
         if (hops.isEmpty()) {
             return new Lookup(null, hops, false, "the trace returned no hops; gateway left empty");
         }
+        if (gapBeforeClient(hops, ip)) {
+            return new Lookup(null, hops, false,
+                    "the hop right before the client did not answer, so its router is unknown; gateway left empty");
+        }
         String gateway = lastHopBeforeClient(hops, ip);
         return new Lookup(gateway, hops, false, gateway == null
                 ? "every hop was the client itself; gateway left empty"
@@ -107,7 +111,9 @@ public final class NetInfo {
         StringBuilder sb = new StringBuilder("[net] ");
         sb.append(lookup.gateway == null ? "gateway=-" : "gateway=" + lookup.gateway);
         sb.append("  onLink=").append(lookup.onLink ? "yes" : "no");
-        sb.append("  hops=").append(lookup.hops.isEmpty() ? "[]" : String.join(" > ", lookup.hops));
+        List<String> shown = new ArrayList<>();
+        for (String hop : lookup.hops) shown.add(hop.isEmpty() ? "*" : hop);
+        sb.append("  hops=").append(shown.isEmpty() ? "[]" : String.join(" > ", shown));
         sb.append("  (").append(lookup.note).append(')');
         System.out.println(sb);
         System.out.flush();
@@ -128,9 +134,9 @@ public final class NetInfo {
             // A hop line starts with its number; the header and the summary never do.
             if (!trimmed.matches("^\\d+\\s+.*")) continue;
             Matcher matcher = IPV4_IN_TEXT.matcher(trimmed);
-            if (matcher.find()) {
-                hops.add(matcher.group());
-            }
+            // A hop that did not answer is kept as an empty slot: a gap right before the client
+            // means the hop we would have used is unknown, not that the previous one is the gateway.
+            hops.add(matcher.find() ? matcher.group() : "");
         }
         return hops;
     }
@@ -139,9 +145,20 @@ public final class NetInfo {
     private String lastHopBeforeClient(List<String> hops, String clientIp) {
         for (int i = hops.size() - 1; i >= 0; i--) {
             String hop = hops.get(i);
+            if (hop.isEmpty()) continue;
             if (!hop.equals(clientIp) && !isLocalAddress(hop)) return hop;
         }
         return null;
+    }
+
+    /**
+     * True when the client answered but the hop right before it stayed silent. Then the last
+     * answered hop sits above the client's own router, so using it would store a value that looks
+     * right and is wrong. The gateway is left empty instead.
+     */
+    private static boolean gapBeforeClient(List<String> hops, String clientIp) {
+        int at = hops.lastIndexOf(clientIp);
+        return at > 0 && hops.get(at - 1).isEmpty();
     }
 
     /**
