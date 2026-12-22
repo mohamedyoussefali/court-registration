@@ -14,6 +14,9 @@ import java.util.Set;
  */
 final class AdminView {
 
+    /** The court file the last read or re-read used, shown in the banner so the path is never a guess. */
+    static String lastCourtsFile = "";
+
     /** One list for the table and the spreadsheet, so the two can never drift apart. */
     static final List<String> COLUMNS = List.of(
             "م", "المحكمة", "اسم الموظف", "رقم الواتساب",
@@ -366,6 +369,7 @@ final class AdminView {
             if (!"0".equals(held)) {
                 text += " ومحاكم ليها تسجيلات اتقفلت واتخفت بدل ما تتشال: " + held + ".";
             }
+            if (!lastCourtsFile.isEmpty()) text += " الملف: " + lastCourtsFile;
             ok = true;
         } else {
             switch (message) {

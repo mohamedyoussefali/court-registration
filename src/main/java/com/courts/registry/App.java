@@ -38,11 +38,13 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public final class App {
 
-    static final String VERSION = "1.5.1";
+    static final String VERSION = "1.5.2";
 
     private static Db db;
     private static NetInfo net;
     private static CourtSeed courtSeed;
+    /** The data folder, kept so the admin "re-read the court file" action can go back to disk. */
+    private static Path dataDir;
     private static boolean trustProxy;
     private static String indexHtml;
 
@@ -78,7 +80,7 @@ public final class App {
         }
 
         int port = intArg(args, "--port", envInt("PORT", 8080));
-        Path dataDir = AppDir.dataDirectory(args);
+        dataDir = AppDir.dataDirectory(args);
         trustProxy = hasFlag(args, "--trust-proxy")
                 || "true".equalsIgnoreCase(System.getenv().getOrDefault("TRUST_PROXY", "false"));
         Files.createDirectories(dataDir);
@@ -89,6 +91,7 @@ public final class App {
 
         CourtSeed seed = CourtSeed.load(dataDir);
         courtSeed = seed;
+        AdminView.lastCourtsFile = seed.file().toString();
         int courtCount = seed.apply(db);
 
         // ---- admin password: fresh for this run, hash only, printed once in the banner
@@ -822,7 +825,14 @@ public final class App {
             }
         } else if ("reload".equals(action)) {
             try {
-                int[] r = db.syncCourts(courtSeed.names());
+                // Read the file again, now: the copy loaded at startup is a snapshot, and the whole
+                // point of this button is to pick up an edit made after the program started.
+                CourtSeed fresh = CourtSeed.load(dataDir);
+                courtSeed = fresh;
+                AdminView.lastCourtsFile = fresh.file().toString();
+                int[] r = db.syncCourts(fresh.names());
+                System.out.println("[courts] re-read " + fresh.file() + "  names=" + fresh.names().size()
+                        + "  added=" + r[0] + "  kept=" + r[1] + "  removed=" + r[2] + "  heldBack=" + r[3]);
                 message = "court_reloaded." + r[0] + "." + r[2] + "." + r[3];
             } catch (Exception e) {
                 System.out.println("[courts] could not re-read the court file: " + e.getMessage());
