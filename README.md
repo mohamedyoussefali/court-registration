@@ -109,7 +109,7 @@ java -jar court-registration.jar --port 8080
 | اسم الموظف | بيكتبه (لازم يكون فريد) |
 | رقم الواتساب | بيكتبه (11 رقم بالظبط، وفريد) |
 | بوابة الشبكة | السيرفر بيعمل traceroute ناحية آي بي الجهاز، و**آخر قفزة بترد قبل الجهاز** هي الجيت واي. لو القفزة اللي قبل الجهاز مباشرة ساكتة (نجمة في التراس)، الراوتر الحقيقي مش معروف والقيمة بتتسجل **فاضية** بدل ما تتسجل قيمة شكلها صح وهي غلط. ولو الصفحة اتفتحت على جهاز السيرفر نفسه (localhost)، القيمة بتيجي من **جدول الراوتنج في ويندوز** (`route print -4`): أقل مسار افتراضي على كارت شبكة حقيقي — مع تجاهل كروت Hyper-V وWSL وRadmin VPN وVMware وTAP/TUN — والقيمة بتتطبع مع اسم الكارت في سطر `[net]`. مفيش أي حساب للبوابة من آي بي الجهاز |
-| آي بي الجهاز | من الطلب نفسه (عنوان الجهاز اللي فتح الصفحة) |
+| آي بي الجهاز | من الطلب نفسه (عنوان الجهاز اللي فتح الصفحة). ولو الصفحة اتفتحت على جهاز السيرفر نفسه (localhost)، بيتسجل **عنوان السيرفر الحقيقي على الشبكة** — عنوان كارت الشبكة اللي شايل المسار الافتراضي — بدل `127.0.0.1` اللي مش بتقول حاجة، والكونسول بيطبع سطر `[device] storing … instead of 127.0.0.1`. الجهاز البعيد بيتسجل زي ما هو بالظبط |
 | وقت التسجيل | وقت الحفظ |
 
 **المتصفح مابيقراش أي حاجة من دول** — كله من السيرفر. واللي مابيتقراش بيتسجل **فاضي**، والحفظ بيكمل عادي.
@@ -364,6 +364,8 @@ Java 11+ و Maven 3.8+.
 - **Router gateway:** the **last** responding hop before the client, from `traceroute -n -q 1 -m 8 <client>` (Windows: `tracert -4 -d -h 8 -w 600`). The first hop is this server's own router and would be identical for every court, so it is never used. When the client is on a link the server is directly attached to there are no hops at all, and then the server's own default gateway genuinely is the client's gateway. If the trace yields nothing usable the field stays NULL — the server's default gateway is never substituted for a client on another subnet.
 - **MAC addresses:** there are none. Neither the court's router MAC nor the employee's device MAC can be captured honestly from the server across a router, so both fields were removed from the page, the saved card, the admin table, the Excel export and the database schema rather than filled with something that looks right.
 - **Several employees in one visit:** the page sends `employees: [{name, phone}, ...]` for one court. The server validates every row and writes them in a single transaction: any duplicate name, duplicate phone or bad phone refuses the whole request with the row number and nothing is stored.
+- **The server's own gateway prints at startup**, in the same shape a court PC prints when it registers: `[net] gateway=10.230.152.1  from=WiFi 2 metric 35  (the server's own default route)`. The banner above it says the same thing, and the admin page shows the detected value under the manual override box.
+- **A registration made on the server's own machine** arrives over loopback, so the stored device address is the machine's real LAN address (the default-route adapter's IPv4) instead of `127.0.0.1`; the console notes the substitution with `[device] storing …`. A genuine remote client is stored exactly as it arrived.
 - **Every lookup logs one line** to the console: the client address, the hops the trace returned, and the address chosen (or that none was).
 - **Database:** `<jar folder>/court-registration.db`, created on first run; `--data` / `DATA_DIR` moves it.
 - Every lookup is best-effort and time-bounded (a few seconds); an unresolved field is stored as NULL and the save still succeeds.
