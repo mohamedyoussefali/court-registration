@@ -106,19 +106,30 @@ java -jar court-registration.jar --port 8080
 | المحكمة | الموظف بيختارها من القائمة |
 | اسم الموظف | بيكتبه (لازم يكون فريد) |
 | رقم الواتساب | بيكتبه (11 رقم بالظبط، وفريد) |
-| الراوتر جيت واي | السيرفر بيعمل traceroute ناحية آي بي الجهاز، وأول قفزة هي الجيت واي |
-| ماك الراوتر | من جدول الجيران (neighbour table) بتاع السيرفر للجيت واي ده |
+| بوابة الشبكة | السيرفر بيعمل traceroute ناحية آي بي الجهاز، و**آخر قفزة قبل الجهاز** هي الجيت واي |
+| ماك البوابة | من جدول الجيران (neighbour table) بتاع السيرفر، ولو العنوان ده على نفس شبكة السيرفر بس |
 | آي بي الجهاز | من الطلب نفسه (عنوان الجهاز اللي فتح الصفحة) |
-| ماك الجهاز | من جدول الجيران بتاع السيرفر لآي بي الجهاز |
+| ماك الجهاز | من جدول الجيران بتاع السيرفر لآي بي الجهاز، ولو الجهاز على نفس شبكة السيرفر بس |
 | وقت التسجيل | وقت الحفظ |
 
 **المتصفح مابيقراش أي حاجة من دول** — كله من السيرفر. واللي مابيتقراش بيتسجل **فاضي**، والحفظ بيكمل عادي.
 
 ### الحدود اللي لازم تعرفها
 
-- **الجيت واي:** لو الجهاز على نفس شبكة السيرفر، مفيش راوتر بينهم، فالبرنامج بياخد جيت واي الشبكة (default gateway بتاع السيرفر نفسه) — وهو نفس راوتر الشبكة. لو الجهاز على شبكة تانية، أول قفزة في الـ traceroute هي الراوتر.
-- **ماك الراوتر والجهاز:** بيتقروا من جدول الجيران، وده بيبقى فيه بيانات للأجهزة اللي على نفس الشبكة (نفس الـ LAN) اللي السيرفر كلّمها. جهاز على شبكة تانية ورا راوتر: ماكه غالبًا هيتسجل فاضي، وماك الراوتر هيتسجل من جدول الجيران لو السيرفر بيكلّم الراوتر ده.
-- **traceroute:** لازم يكون مركّب على أوبنتو: `sudo apt install traceroute`. لو مش موجود، البرنامج بيجرّب `ip route get` وبعدين الجيت واي الافتراضي. على ويندوز بيستخدم `tracert` و `arp` الموجودين أصلًا.
+- **البوابة (الجيت واي) هي آخر راوتر قبل جهاز الموظف، مش أول واحد.** أول قفزة من السيرفر هي راوتر السيرفر نفسه، ولو أخدناها هتطلع نفس القيمة لكل المحاكم ومش هتفرّق بينهم. عشان كده البرنامج بيمشي المسار لحد الجهاز وياخد القفزة اللي قبله، ودي على أي شبكة موجّهة (routed) هي بوابة الموظف الحقيقية.
+- **لو الجهاز على نفس شبكة السيرفر** مفيش قفزات خالص، وساعتها بوابة الموظف هي فعلًا جيت واي السيرفر — ودي الحالة الوحيدة اللي بنستخدم فيها جيت واي السيرفر.
+- **لو الـ traceroute رجع فاضي** (جدار حماية بيقفل الـ ICMP مثلًا)، البوابة بتتسجل **فاضية**. البرنامج مابيحطش جيت واي السيرفر بدالها، لأنها قيمة غلط لجهاز على شبكة تانية.
+- **ماك البوابة وماك الجهاز مش ممكن يتقروا من السيرفر عبر راوتر.** جدول الجيران عند السيرفر مافيهوش غير الأجهزة اللي على نفس الكابل/الشبكة المحلية بتاعته. عشان كده:
+  - ماك الجهاز بيتسجل بس لو الجهاز على نفس شبكة السيرفر وجدول الجيران فيه سطر ليه بالظبط.
+  - ماك البوابة بيتسجل بس لو البوابة نفسها على نفس شبكة السيرفر (يعني قريبة من السيرفر مش من الموظف).
+  - غير كده الاتنين بيفضلوا **فاضيين**. وده مقصود: خانة فاضية أصدق من قيمة شكلها صح وهي غلط.
+  - عشان الحقلين دول يتسجلوا لأجهزة المحاكم، لازم برنامج صغير يشتغل على جهاز الموظف نفسه ويقرأ البوابة والماك من عنده — لو حبيت نعمله بعدين.
+- **كل عملية بحث بتتطبع في الكونسول بسطر واحد** فيه آي بي العميل، وكل القفزات اللي رجعت، والقيمة اللي اتاختارت أو إن مفيش قيمة:
+  ```
+  [net] gateway=10.4.0.1  routerMac=-  deviceMac=-  onLink=no  hops=172.20.0.1 > 10.4.0.1 > 192.168.5.14  (gateway is the last hop before the client; ...)
+  ```
+  افتح الصفحة من جهاز محكمة واقرا السطر ده — بيوضّح بالظبط المسار اللي البرنامج شايفه.
+- **traceroute:** لازم يكون مركّب على أوبنتو: `sudo apt install traceroute`. على ويندوز بيستخدم `tracert` و `route` و `arp` الموجودين أصلًا، من غير أي تثبيت.
 - **IPv6:** الحسابات دي بتشتغل على IPv4. لو الجهاز جاي بـ IPv6 بس، الحقول دي بتتسجل فاضية.
 
 ---
@@ -286,8 +297,9 @@ Java 11+ و Maven 3.8+.
 ## How the automatic fields are resolved (English)
 
 - **Client IP:** the request's remote address (`X-Forwarded-For` only with `--trust-proxy`).
-- **Router gateway:** `ip route get <client>` on Linux when it reports a `via`; otherwise the first hop of `traceroute -n -q 1 -m 2 <client>`. On Windows the first hop comes from `tracert -4 -d -h 2 -w 600`, with `route print -4` (the `0.0.0.0 0.0.0.0 <gateway>` line) as the fallback, so nothing has to be installed. When the client is on the server's own subnet there is no hop between them, so the LAN router (the server's default gateway) is recorded instead.
-- **Router MAC / device MAC:** the server's neighbour table (`ip neigh show <ip>`, falling back to `arp -n`; Windows `arp -a <ip>`). Entries exist only for hosts on the same link.
+- **Router gateway:** the **last** responding hop before the client, from `traceroute -n -q 1 -m 8 <client>` (Windows: `tracert -4 -d -h 8 -w 600`). The first hop is this server's own router and would be identical for every court, so it is never used. When the client is on a link the server is directly attached to there are no hops at all, and then the server's own default gateway genuinely is the client's gateway. If the trace yields nothing usable the field stays NULL — the server's default gateway is never substituted for a client on another subnet.
+- **Router MAC / device MAC:** the server's neighbour table only (`ip neigh show <ip>`, falling back to `arp -n`; Windows `arp -a <ip>`), and only when there is an entry for that exact address. Such an entry exists only for hosts on a link the server is attached to, so across a router both stay empty rather than carrying the server's next-hop MAC. The server's own interface MAC is never written as a device MAC. Capturing these two fields for court PCs would need a small helper running on the PC itself.
+- **Every lookup logs one line** to the console: the client address, the hops the trace returned, and the address chosen (or that none was).
 - **Database:** `<jar folder>/court-registration.db`, created on first run; `--data` / `DATA_DIR` moves it.
 - Every lookup is best-effort and time-bounded (a few seconds); an unresolved field is stored as NULL and the save still succeeds.
 

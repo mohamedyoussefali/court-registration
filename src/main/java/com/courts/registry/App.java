@@ -38,7 +38,7 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public final class App {
 
-    static final String VERSION = "1.1.1";
+    static final String VERSION = "1.1.2";
 
     private static Db db;
     private static NetInfo net;
@@ -186,10 +186,12 @@ public final class App {
             return;
         }
 
-        // Everything below is best-effort. A missing tool or a silent network leaves the field empty.
-        String gateway = net.gatewayFor(ip);
-        String routerMac = gateway == null ? null : net.macFor(gateway);
-        String deviceMac = net.macFor(ip);
+        // Everything below is best-effort and logged: a missing tool or a silent network leaves
+        // the field empty rather than filling it with something that merely looks plausible.
+        NetInfo.Lookup netLookup = net.lookup(ip);
+        String gateway = netLookup.gateway;
+        String routerMac = netLookup.routerMac;
+        String deviceMac = netLookup.deviceMac;
 
         String courtName = String.valueOf(court.get("name"));
         try {
