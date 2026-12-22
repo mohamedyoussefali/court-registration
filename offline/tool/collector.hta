@@ -386,11 +386,11 @@ Sub ShowBig(count, fileList)
     Dim box
     Set box = document.getElementById("msg")
     box.className = "msg"
-    box.innerHTML = "<div class=""big"" style=""color:#4C5717"">ابعت الملف ده على واتساب للمسؤول</div>" & _
+    box.innerHTML = "<div class=""big"" style=""color:#4C5717"">تم إنشاء ملف، أرسله إلى الواتساب على رقم 01550222550</div>" & _
         "<div class=""big"" style=""color:#8B2500"">كـ «مستند»، مش صورة</div>" & _
-        "<div style=""margin-top:8px"">اتحفظ " & count & " ملف في نفس فولدر الأداة:</div>" & _
+        "<div style=""margin-top:8px"">عدد الملفات: " & count & " — في نفس فولدر الأداة:</div>" & _
         "<div class=""files"">" & fileList & "</div>" & _
-        "<div style=""margin-top:6px"">فتحت الفولدر وحددت الملف. لو فيه أكتر من ملف، ابعتهم كلهم مرة واحدة.</div>"
+        "<div style=""margin-top:6px"">فتحت الفولدر وحددت الملف. لو فيه أكتر من ملف، ابعتهم كلهم مرة واحدة على نفس الرقم.</div>"
 End Sub
 
 Function SafeName(v)
