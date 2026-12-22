@@ -215,11 +215,11 @@ public final class NetInfo {
         return !value.startsWith("127.") && !value.equals("0.0.0.0");
     }
 
-    private static boolean isLocalAddress(String ip) {
+    static boolean isLocalAddress(String ip) {
         return localAddresses().contains(ip);
     }
 
-    private static List<String> localAddresses() {
+    static List<String> localAddresses() {
         List<String> out = new ArrayList<>();
         try {
             for (java.net.NetworkInterface nic : Collections.list(java.net.NetworkInterface.getNetworkInterfaces())) {

@@ -781,6 +781,54 @@ public final class Db implements AutoCloseable {
         }
     }
 
+    /**
+     * The rows that belong to one machine, given every address that machine may look like. The
+     * server's own machine is the awkward case: localhost and its LAN address are the same PC, so
+     * the block has to treat them as one device.
+     */
+    public List<Map<String, Object>> registrationsByAnyDeviceIp(List<String> ips) {
+        synchronized (lock) {
+            List<Map<String, Object>> out = new ArrayList<>();
+            if (ips == null || ips.isEmpty()) return out;
+            StringBuilder sql = new StringBuilder("SELECT * FROM registrations WHERE device_ip IN (");
+            for (int i = 0; i < ips.size(); i++) sql.append(i == 0 ? "?" : ",?");
+            sql.append(") ORDER BY id");
+            try (PreparedStatement ps = conn.prepareStatement(sql.toString())) {
+                for (int i = 0; i < ips.size(); i++) ps.setString(i + 1, ips.get(i));
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) out.add(map(rs));
+                }
+            } catch (SQLException e) {
+                throw new IllegalStateException("could not read the device rows", e);
+            }
+            return out;
+        }
+    }
+
+    /** The newest row of one machine, or null. */
+    public Map<String, Object> registrationByAnyDeviceIp(List<String> ips) {
+        List<Map<String, Object>> rows = registrationsByAnyDeviceIp(ips);
+        return rows.isEmpty() ? null : rows.get(rows.size() - 1);
+    }
+
+    /** True when any address of this machine was released by the admin. */
+    public boolean deviceReleasedAny(List<String> ips) {
+        if (ips == null || ips.isEmpty()) return false;
+        synchronized (lock) {
+            StringBuilder sql = new StringBuilder("SELECT 1 FROM device_release WHERE device_ip IN (");
+            for (int i = 0; i < ips.size(); i++) sql.append(i == 0 ? "?" : ",?");
+            sql.append(")");
+            try (PreparedStatement ps = conn.prepareStatement(sql.toString())) {
+                for (int i = 0; i < ips.size(); i++) ps.setString(i + 1, ips.get(i));
+                try (ResultSet rs = ps.executeQuery()) {
+                    return rs.next();
+                }
+            } catch (SQLException e) {
+                throw new IllegalStateException("could not read the device release", e);
+            }
+        }
+    }
+
     /** Every row one machine made, oldest first. */
     public List<Map<String, Object>> registrationsByDeviceIp(String ip) {
         synchronized (lock) {

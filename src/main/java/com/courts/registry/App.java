@@ -38,7 +38,7 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public final class App {
 
-    static final String VERSION = "1.4.0";
+    static final String VERSION = "1.4.1";
 
     private static Db db;
     private static NetInfo net;
@@ -235,8 +235,11 @@ public final class App {
         // One registration per machine, and it is a real block: the page is replaced by the
         // «already registered» card and a direct post from that machine is refused here.
         String ip = clientIp(ctx);
-        Map<String, Object> onDevice = ip.isEmpty() ? null : db.registrationByDeviceIp(ip);
-        if (onDevice != null && !db.deviceReleased(ip)) {
+        List<String> keys = deviceKeys(ip);
+        Map<String, Object> onDevice = db.registrationByAnyDeviceIp(keys);
+        boolean blocked = onDevice != null && !db.deviceReleasedAny(keys);
+        logDevice("register", ip, keys, onDevice, blocked);
+        if (blocked) {
             Map<String, Object> body = new LinkedHashMap<>();
             body.put("ok", false);
             body.put("code", "device_registered");
@@ -400,6 +403,41 @@ public final class App {
         if (ip == null) return "";
         if (ip.startsWith("::ffff:")) ip = ip.substring(7);
         return ip.trim();
+    }
+
+    /**
+     * Every address one machine may look like from here. The server's own PC is the awkward case:
+     * http://localhost:8080 and http://<its LAN address>:8080 are the same machine, so loopback and
+     * the machine's own addresses collapse into one key set and the block holds across both.
+     */
+    private static List<String> deviceKeys(String ip) {
+        List<String> keys = new ArrayList<>();
+        if (ip == null || ip.isEmpty()) return keys;
+        keys.add(ip);
+        boolean self = ip.startsWith("127.") || ip.equals("::1") || "0:0:0:0:0:0:0:1".equals(ip)
+                || NetInfo.isLocalAddress(ip);
+        if (self) {
+            for (String own : NetInfo.localAddresses()) {
+                if (!keys.contains(own)) keys.add(own);
+            }
+            if (!keys.contains("127.0.0.1")) keys.add("127.0.0.1");
+        }
+        return keys;
+    }
+
+    /** One console line per registration attempt: what the block was keyed on and what it found. */
+    private static void logDevice(String where, String ip, List<String> keys, Map<String, Object> existing,
+                                  boolean blocked) {
+        StringBuilder sb = new StringBuilder("[device] ").append(where);
+        sb.append("  ip=").append(ip.isEmpty() ? "-" : ip);
+        sb.append("  keys=").append(String.join(",", keys));
+        // the console stays ASCII: a Windows console cannot render Arabic, so the record number
+        // identifies the row instead of the name
+        sb.append("  existing=").append(existing == null ? "none" : "#" + existing.get("id"));
+        sb.append("  blocked=").append(blocked ? "yes" : "no");
+        if (keys.size() > 1) sb.append("  (this is the server's own machine: loopback and its own addresses count as one device)");
+        System.out.println(sb);
+        System.out.flush();
     }
 
     private static String emptyToNull(String value) {
@@ -584,8 +622,10 @@ public final class App {
      */
     private static void deviceState(Context ctx) {
         String ip = clientIp(ctx);
-        List<Map<String, Object>> rows = ip.isEmpty() ? new ArrayList<>() : db.registrationsByDeviceIp(ip);
-        boolean blocked = !rows.isEmpty() && !db.deviceReleased(ip);
+        List<String> keys = deviceKeys(ip);
+        List<Map<String, Object>> rows = db.registrationsByAnyDeviceIp(keys);
+        boolean blocked = !rows.isEmpty() && !db.deviceReleasedAny(keys);
+        logDevice("load", ip, keys, rows.isEmpty() ? null : rows.get(rows.size() - 1), blocked);
         boolean updateMode = db.updateMode();
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("registered", blocked);
@@ -625,7 +665,10 @@ public final class App {
             return;
         }
         String ip = clientIp(ctx);
-        List<Map<String, Object>> existing = db.registrationsByDeviceIp(ip);
+        List<String> keys = deviceKeys(ip);
+        List<Map<String, Object>> existing = db.registrationsByAnyDeviceIp(keys);
+        logDevice("update", ip, keys, existing.isEmpty() ? null : existing.get(existing.size() - 1),
+                !existing.isEmpty());
         if (existing.isEmpty()) {
             fail(ctx, 409, "device_not_registered",
                     "الجهاز ده مفيهوش تسجيل، فمفيش حاجة تتعدّل. سجّل من الأول.");
@@ -799,6 +842,8 @@ public final class App {
                 message = "device_norelease";
             } else {
                 db.releaseDevice(ip);
+                System.out.println("[device] release  record=" + id + "  ip=" + ip
+                        + "  keys=" + String.join(",", deviceKeys(ip)));
                 message = "device_released";
             }
         }
