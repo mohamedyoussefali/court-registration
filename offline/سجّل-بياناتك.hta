@@ -38,6 +38,8 @@
   button.del{background:#fff;color:#8B2500;border:1px solid #E6DCC4;padding:6px 10px}
   .actions{margin-top:12px}
   .msg{margin-top:10px;font-size:13px;line-height:1.7}
+  .big{font-size:19px;font-weight:bold;line-height:1.9}
+  .files{font-family:Consolas,monospace;direction:ltr;text-align:left;font-size:12px;background:#F7F4EC;border:1px solid #E6DCC4;padding:8px;margin-top:8px}
   .foot{text-align:center;font-size:11px;color:#7a7466;margin-top:14px}
   .hint{font-size:12px;color:#7a7466;line-height:1.6;margin:6px 0 0}
 </style>
@@ -305,7 +307,8 @@ Function IsoNow()
 End Function
 
 Sub Save()
-    Dim sel, court, tbl, i, row, name, phone, made, fso, file, text, comp, num, idx, lines, ok, suffix, path
+    Dim sel, court, tbl, i, row, name, phone, made, fso, file, comp, num, idx, lines, ok, suffix, path
+    Dim courtSlug, empSlug, stampText, folderObj, f, pattern, msgLines, lastPath
     Set sel = document.getElementById("court")
     If sel.disabled Then
         court = sel.value
@@ -324,35 +327,49 @@ Sub Save()
     End If
 
     Set tbl = document.getElementById("peopleTable")
-    made = 0
-    Set fso = CreateObject("Scripting.FileSystemObject")
-    comp = gComputer
-    num = "00"
-    If Not sel.disabled Then
-        If sel.value <> "__other__" Then
-            idx = sel.selectedIndex - 1
-            If idx >= 0 Then num = Right("0" & CStr(idx + 1), 2)
-        End If
-    End If
-
     For i = 1 To tbl.rows.length - 1
         Set row = tbl.rows(i)
         name = Trim(row.cells(0).getElementsByTagName("input")(0).value)
         phone = Trim(row.cells(1).getElementsByTagName("input")(0).value)
         If Len(name) < 2 Then
-            ShowMsg "صف " & (i) & ": اكتب اسم الموظف.", False
+            ShowMsg "صف " & i & ": اكتب اسم الموظف.", False
             Exit Sub
         End If
         If Len(phone) <> 11 Or Left(phone, 2) <> "01" Then
-            ShowMsg "صف " & (i) & ": رقم الواتساب لازم 11 رقم ويبدأ بـ 01.", False
+            ShowMsg "صف " & i & ": رقم الواتساب لازم 11 رقم ويبدأ بـ 01.", False
             Exit Sub
         End If
     Next
+
+    Set fso = CreateObject("Scripting.FileSystemObject")
+    Set folderObj = fso.GetFolder(gFolder)
+    Set tbl = document.getElementById("peopleTable")
+    courtSlug = SafeName(court)
+    If courtSlug = "" Then courtSlug = "court"
+    compSlug = SafeName(gComputer)
+    If compSlug = "" Then compSlug = "PC"
+    stampText = Stamp()
+    made = 0
+    msgLines = ""
 
     For i = 1 To tbl.rows.length - 1
         Set row = tbl.rows(i)
         name = Trim(row.cells(0).getElementsByTagName("input")(0).value)
         phone = Trim(row.cells(1).getElementsByTagName("input")(0).value)
+        empSlug = SafeName(name)
+        If empSlug = "" Then empSlug = "employee-" & i
+
+        ' A second run for the same employee on the same machine replaces the earlier file
+        ' instead of leaving a near-duplicate that looks identical.
+        pattern = courtSlug & "__" & compSlug & "__" & empSlug & "__*.txt"
+        For Each f In folderObj.Files
+            If LCase(f.Name) Like LCase(pattern) Then
+                On Error Resume Next
+                f.Delete True
+                On Error GoTo 0
+            End If
+        Next
+
         lines = ""
         lines = lines & "المحكمة = " & court & vbCrLf
         lines = lines & "الكمبيوتر = " & gComputer & vbCrLf
@@ -366,29 +383,66 @@ Sub Save()
         lines = lines & "وقت القراءة = " & IsoNow() & vbCrLf
         lines = lines & "نسخة الأداة = 1" & vbCrLf
 
-        suffix = ""
-        If tbl.rows.length > 2 Then suffix = "-" & i
-        path = gFolder & "\court-" & num & "__" & SafeName(gComputer) & "__" & Stamp() & suffix & ".txt"
+        path = gFolder & "\" & courtSlug & "__" & compSlug & "__" & empSlug & "__" & stampText & ".txt"
         Set file = fso.CreateTextFile(path, True, True)
         file.Write lines
         file.Close
         made = made + 1
+        lastPath = path
+        msgLines = msgLines & fso.GetFileName(path) & vbCrLf
     Next
 
-    ShowMsg "تم. اتحفظ " & made & " ملف في نفس فولدر الأداة (" & gFolder & "). ابعتها على واتساب للمسؤول كـ «مستند».", True
+    ShowBig made, msgLines
     On Error Resume Next
-    CreateObject("Shell.Application").Explore gFolder
+    CreateObject("WScript.Shell").Run "explorer.exe /select,""" & lastPath & """", 1, False
     On Error GoTo 0
 End Sub
 
+Sub ShowBig(count, fileList)
+    Dim box
+    Set box = document.getElementById("msg")
+    box.className = "msg"
+    box.innerHTML = "<div class=""big"" style=""color:#4C5717"">ابعت الملف ده على واتساب للمسؤول</div>" & _
+        "<div class=""big"" style=""color:#8B2500"">كـ «مستند»، مش صورة</div>" & _
+        "<div style=""margin-top:8px"">اتحفظ " & count & " ملف في نفس فولدر الأداة:</div>" & _
+        "<div class=""files"">" & fileList & "</div>" & _
+        "<div style=""margin-top:6px"">فتحت الفولدر وحددت الملف. لو فيه أكتر من ملف، ابعتهم كلهم مرة واحدة.</div>"
+End Sub
+
 Function SafeName(v)
-    Dim i, c, out
+    Dim i, c, out, code
     out = ""
     For i = 1 To Len(v)
         c = Mid(v, i, 1)
-        If (c >= "A" And c <= "Z") Or (c >= "a" And c <= "z") Or (c >= "0" And c <= "9") Or c = "-" Or c = "_" Then out = out & c
+        code = AscW(c)
+        If code < 0 Then code = code + 65536
+        If c = " " Or c = "-" Or c = "_" Then
+            out = out & "-"
+        ElseIf c = "\" Or c = "/" Or c = ":" Or c = "*" Or c = "?" Or c = """" Or c = "<" Or c = ">" Or c = "|" Then
+            ' characters Windows does not allow in a file name are dropped
+        ElseIf (code >= 48 And code <= 57) Or (code >= 65 And code <= 90) Or (code >= 97 And code <= 122) Then
+            out = out & c
+        ElseIf code >= 1568 And code <= 1610 Then
+            out = out & c        ' Arabic letters
+        ElseIf code = 1569 Or code = 1570 Or code = 1571 Or code = 1572 Or code = 1573 Or code = 1574 Or code = 1575 Then
+            out = out & c
+        ElseIf code = 1600 Or code = 1601 Or code = 1602 Or code = 1603 Or code = 1604 Or code = 1605 Then
+            out = out & c
+        ElseIf code = 1606 Or code = 1607 Or code = 1608 Or code = 1609 Then
+            out = out & c
+        End If
     Next
-    If out = "" Then out = "PC"
+    Do While InStr(out, "--") > 0
+        out = Replace(out, "--", "-")
+    Loop
+    out = Trim(out)
+    Do While Left(out, 1) = "-"
+        out = Mid(out, 2)
+    Loop
+    Do While Right(out, 1) = "-"
+        out = Left(out, Len(out) - 1)
+    Loop
+    If Len(out) > 40 Then out = Left(out, 40)
     SafeName = out
 End Function
 

@@ -153,6 +153,15 @@
   addRow();
   document.getElementById('add').addEventListener('click', function () { addRow(); });
 
+  function slug(value) {
+    return (value || '')
+      .replace(/[\\/:*?"<>|]/g, '')
+      .replace(/[\s]+/g, '-')
+      .replace(/-+/g, '-')
+      .replace(/^-|-$/g, '')
+      .substring(0, 40);
+  }
+
   function pad(n) { return (n < 10 ? '0' : '') + n; }
   function stamp() {
     var d = new Date();
@@ -205,10 +214,11 @@
     }
     if (!F.ip) { show('آي بي الجهاز فاضي — اتأكد إن الجهاز متوصل بالشبكة، أو كلّم المسؤول.', false); return; }
 
+    var names = [];
     var when = isoNow();
     var st = stamp();
-    var comp = (F.computer || 'PC').replace(/[^A-Za-z0-9\-_]/g, '') || 'PC';
-    var num = F.courtNumber || '00';
+    var comp = slug(F.computer) || 'PC';
+    var courtSlug = slug(court) || 'court';
 
     people.forEach(function (person, index) {
       var lines = [
@@ -224,13 +234,19 @@
         'وقت القراءة = ' + when,
         'نسخة الأداة = 1'
       ];
-      var fileName = 'court-' + num + '__' + comp + '__' + st + (people.length > 1 ? '-' + (index + 1) : '') + '.txt';
+      var empSlug = slug(person.name) || ('employee-' + (index + 1));
+      var fileName = courtSlug + '__' + comp + '__' + empSlug + '__' + st + '.txt';
+      names.push(fileName);
       download(fileName, lines.join('\r\n') + '\r\n');
     });
 
-    show('تم. اتنزل ' + people.length + ' ملف في فولدر التنزيلات (Downloads). ' +
-         'ابعتها على واتساب للمسؤول كـ «مستند». ' +
-         (people.length > 1 ? 'لو المتصفح سأل عن تنزيل أكتر من ملف، اختار «السماح».' : ''), true);
+    msg.innerHTML = '<div style="font-size:19px;font-weight:bold;color:#4C5717">ابعتها على واتساب للمسؤول</div>' +
+      '<div style="font-size:17px;font-weight:bold;color:#8B2500">كـ «مستند»، مش صورة</div>' +
+      '<div style="margin-top:8px">اتنزل ' + people.length + ' ملف في فولدر التنزيلات (Downloads):</div>' +
+      '<div style="font-family:Consolas,monospace;direction:ltr;text-align:left;font-size:12px;background:#F7F4EC;border:1px solid #E6DCC4;padding:8px;margin-top:6px">' +
+      names.join('<br>') + '</div>' +
+      (people.length > 1 ? '<div style="margin-top:6px">لو المتصفح سأل عن تنزيل أكتر من ملف، اختار «السماح».</div>' : '') +
+      '<div style="margin-top:6px">لو شغّلت الأداة قبل كده لنفس الموظف، امسح الملف القديم من التنزيلات عشان متبعتش نسخة قديمة.</div>';
   });
 })();
 </script>
