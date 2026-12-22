@@ -44,11 +44,11 @@ public final class Db implements AutoCloseable {
                 st.execute("PRAGMA synchronous=NORMAL");
                 st.execute("PRAGMA busy_timeout=5000");
                 st.execute("PRAGMA foreign_keys=ON");
-                if (existed) {
-                    // An existing database keeps its rows. The only thing ever taken away is the
-                    // two MAC columns a previous version created: they cannot be captured honestly
-                    // across a router, so no version reads them any more. Everything else the
-                    // schema needs arrives through the migration list below, which only adds.
+                if (existed && schemaVersionBeforeMigrations() < 7) {
+                    // A database written before the offline tool carried two MAC columns filled
+                    // from a place that could not read them honestly. They are cleared once, on
+                    // the way in to migration 7, which then creates device_mac for the value the
+                    // tool on the court PC really reads. From that point the column is data.
                     dropColumnIfPresent(st, "registrations", "router_mac");
                     dropColumnIfPresent(st, "registrations", "device_mac");
                 }
@@ -89,6 +89,18 @@ public final class Db implements AutoCloseable {
                 + "created_at TEXT NOT NULL)");
         st.execute("CREATE INDEX IF NOT EXISTS idx_registrations_device_ip ON registrations(device_ip)");
         st.execute("CREATE INDEX IF NOT EXISTS idx_registrations_court ON registrations(court_id)");
+    }
+
+    /** The schema version already recorded, read before this run's migrations are applied. */
+    private int schemaVersionBeforeMigrations() {
+        synchronized (lock) {
+            try (Statement st = conn.createStatement();
+                 ResultSet rs = st.executeQuery("SELECT MAX(version) FROM schema_version")) {
+                return rs.next() ? rs.getInt(1) : 0;
+            } catch (SQLException e) {
+                return 0;
+            }
+        }
     }
 
     private static void dropColumnIfPresent(Statement st, String table, String column) {
@@ -163,7 +175,9 @@ public final class Db implements AutoCloseable {
             new Migration(4, "device_release: the admin can let one machine register again", Db::m004DeviceRelease),
             new Migration(5, "settings: the update-mode switch", Db::m005Settings),
             new Migration(6, "registrations.device_token: the per-browser token that identifies a device",
-                    Db::m006DeviceToken));
+                    Db::m006DeviceToken),
+            new Migration(7, "registrations from the offline tool: mac, adapter, source, import key",
+                    Db::m007OfflineTool));
 
     /** The schema this build expects. */
     public static int schemaVersion() {
@@ -220,6 +234,21 @@ public final class Db implements AutoCloseable {
             st.execute("CREATE TABLE IF NOT EXISTS device_release_token ("
                     + "device_token TEXT PRIMARY KEY,"
                     + "released_at TEXT NOT NULL)");
+        }
+    }
+
+    /**
+     * The offline tool runs on the court PC, so its rows carry facts the web page cannot see:
+     * the adapter's MAC and name, where the row came from, and a fingerprint of the file so the
+     * same file arriving twice is one registration.
+     */
+    private static void m007OfflineTool(Connection conn) throws SQLException {
+        addColumnIfMissing(conn, "registrations", "device_mac", "TEXT");
+        addColumnIfMissing(conn, "registrations", "adapter", "TEXT");
+        addColumnIfMissing(conn, "registrations", "source", "TEXT NOT NULL DEFAULT 'web'");
+        addColumnIfMissing(conn, "registrations", "import_key", "TEXT");
+        try (Statement st = conn.createStatement()) {
+            st.execute("CREATE INDEX IF NOT EXISTS idx_registrations_import_key ON registrations(import_key)");
         }
     }
 
@@ -1118,6 +1147,116 @@ public final class Db implements AutoCloseable {
         }
     }
 
+    /**
+     * One row that came back from the offline tool. No device block is applied here: the tool has
+     * already run on that machine, and the file is the record of it.
+     */
+    public Map<String, Object> insertImported(long courtId, String courtName, String employeeName,
+                                              String nameKey, String phone, String gateway, String deviceIp,
+                                              String mac, String adapter, String createdAt, String importKey)
+            throws SQLException {
+        synchronized (lock) {
+            try (PreparedStatement ps = conn.prepareStatement(
+                    "INSERT INTO registrations (court_id, court_name, employee_name, name_key, phone,"
+                            + " router_gateway, device_ip, created_at, device_mac, adapter, source, import_key)"
+                            + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'offline', ?)",
+                    Statement.RETURN_GENERATED_KEYS)) {
+                ps.setLong(1, courtId);
+                ps.setString(2, courtName);
+                ps.setString(3, employeeName);
+                ps.setString(4, nameKey);
+                ps.setString(5, phone);
+                ps.setString(6, gateway);
+                ps.setString(7, deviceIp);
+                ps.setString(8, createdAt);
+                ps.setString(9, mac);
+                ps.setString(10, adapter);
+                ps.setString(11, importKey);
+                ps.executeUpdate();
+                long id;
+                try (ResultSet keys = ps.getGeneratedKeys()) {
+                    id = keys.next() ? keys.getLong(1) : -1L;
+                }
+                Map<String, Object> row = new LinkedHashMap<>();
+                row.put("id", id);
+                row.put("court", courtName);
+                row.put("employee_name", employeeName);
+                row.put("phone", phone);
+                row.put("router_gateway", gateway);
+                row.put("device_ip", deviceIp);
+                row.put("device_mac", mac);
+                row.put("adapter", adapter);
+                row.put("created_at", createdAt);
+                return row;
+            } catch (SQLException e) {
+                throw e;
+            }
+        }
+    }
+
+    /**
+     * The court or entity named in an imported file, created when it is not in the list yet.
+     * The system serves more than the courts in courts.csv, so a file from an entity he has not
+     * entered must still land as a registration instead of being thrown away.
+     */
+    public long ensureCourt(String name) {
+        String key = Validation.nameKey(name);
+        synchronized (lock) {
+            try (PreparedStatement ps = conn.prepareStatement("SELECT id FROM courts WHERE name_key = ?")) {
+                ps.setString(1, key);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (rs.next()) return rs.getLong(1);
+                }
+            } catch (SQLException e) {
+                throw new IllegalStateException("could not read the court", e);
+            }
+            try (PreparedStatement ps = conn.prepareStatement(
+                    "INSERT INTO courts (name, name_key, sort_order, closed, hidden)"
+                            + " VALUES (?, ?, (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM courts), 0, 0)",
+                    Statement.RETURN_GENERATED_KEYS)) {
+                ps.setString(1, name.trim());
+                ps.setString(2, key);
+                ps.executeUpdate();
+                try (ResultSet keys = ps.getGeneratedKeys()) {
+                    return keys.next() ? keys.getLong(1) : -1L;
+                }
+            } catch (SQLException e) {
+                throw new IllegalStateException("could not add the court", e);
+            }
+        }
+    }
+
+    /** True when a file with this fingerprint is already stored. */
+    public boolean importKeyExists(String importKey) {
+        if (importKey == null || importKey.isEmpty()) return false;
+        synchronized (lock) {
+            try (PreparedStatement ps = conn.prepareStatement(
+                    "SELECT 1 FROM registrations WHERE import_key = ?")) {
+                ps.setString(1, importKey);
+                try (ResultSet rs = ps.executeQuery()) {
+                    return rs.next();
+                }
+            } catch (SQLException e) {
+                throw new IllegalStateException("could not read the import key", e);
+            }
+        }
+    }
+
+    /** Everything that came from the offline tool, oldest first. */
+    public List<Map<String, Object>> importedRows() {
+        synchronized (lock) {
+            List<Map<String, Object>> out = new ArrayList<>();
+            try (Statement st = conn.createStatement();
+                 ResultSet rs = st.executeQuery(
+                         "SELECT * FROM registrations WHERE source = 'offline' ORDER BY id")) {
+                while (rs.next()) out.add(map(rs));
+            } catch (SQLException e) {
+                throw new IllegalStateException("could not read the imported rows", e);
+            }
+            return out;
+        }
+    }
+
     public List<Map<String, Object>> all() {
         synchronized (lock) {
             List<Map<String, Object>> out = new ArrayList<>();
@@ -1267,6 +1406,9 @@ public final class Db implements AutoCloseable {
         row.put("router_gateway", rs.getString("router_gateway"));
         row.put("device_ip", rs.getString("device_ip"));
         row.put("device_token", rs.getString("device_token"));
+        row.put("device_mac", rs.getString("device_mac"));
+        row.put("adapter", rs.getString("adapter"));
+        row.put("source", rs.getString("source"));
         row.put("created_at", rs.getString("created_at"));
         return row;
     }

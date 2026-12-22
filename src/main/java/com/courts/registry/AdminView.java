@@ -198,7 +198,14 @@ final class AdminView {
               .append(" data-gateway=\"").append(esc(gateway)).append("\"")
               .append(" data-created=\"").append(esc(prettyWhen(createdAt))).append("\">");
             sb.append("<td class=\"num\">").append(id).append("</td>");
-            sb.append("<td>").append(esc(court)).append("</td>");
+            String source = str(r.get("source"));
+            String deviceMac = str(r.get("device_mac"));
+            String adapterName = str(r.get("adapter"));
+            sb.append("<td>").append(esc(court));
+            if ("offline".equals(source)) {
+                sb.append("<small class=\"tok src\" title=\"جاي من أداة الأوفلاين على جهاز المحكمة\">أداة</small>");
+            }
+            sb.append("</td>");
             sb.append("<td class=\"name\">").append(esc(name)).append("</td>");
             sb.append("<td class=\"mono\">").append(esc(phone)).append("</td>");
             sb.append("<td class=\"mono\">").append(orDash(deviceIp));
@@ -207,7 +214,13 @@ final class AdminView {
                   .append(esc(tokenMark)).append("</small>");
             }
             sb.append("</td>");
-            sb.append("<td class=\"mono\">").append(orDash(gateway)).append("</td>");
+            sb.append("<td class=\"mono\">").append(orDash(gateway));
+            if (!deviceMac.isEmpty()) {
+                sb.append("<small class=\"tok\">").append(esc(deviceMac));
+                if (!adapterName.isEmpty()) sb.append(" · ").append(esc(adapterName));
+                sb.append("</small>");
+            }
+            sb.append("</td>");
             sb.append("<td class=\"mono when\">").append(esc(prettyWhen(createdAt))).append("</td>");
             boolean deviceReleased = !deviceIp.isEmpty() && releasedIps.contains(deviceIp);
             sb.append("<td class=\"tools\">")
@@ -236,6 +249,7 @@ final class AdminView {
             else open++;
             if (Boolean.TRUE.equals(c.get("hidden"))) hidden++;
         }
+        sb.append(importBlock());
         sb.append("<section class=\"courts-block\">")
           .append("<h2 class=\"courts-title\">إدارة المحاكم")
           .append("<span class=\"courts-counts\">مفتوحة ").append(open)
@@ -596,6 +610,10 @@ final class AdminView {
             + ".updlabel{font-size:13.5px;font-weight:700;color:var(--ink)}"
             + ".updnote{font-size:12.5px;color:var(--muted);flex:1 1 320px}"
             + ".tok{display:block;font-size:10.5px;color:var(--muted);direction:ltr;text-align:left;margin-top:2px}"
+            + ".tok.src{color:var(--gold);font-weight:600}"
+            + ".import-block{margin:0 0 14px;padding:14px 16px;border:1px solid var(--line);border-radius:14px;background:var(--cream)}"
+            + ".import-form{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 8px}"
+            + ".import-form input[type=file]{flex:1 1 320px}"
             + ".updmode form{margin:0}"
             + ".summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin:0 0 12px}"
             + ".scard{background:var(--cream);border:1px solid var(--cream-line);border-radius:12px;padding:9px 14px;"
@@ -733,6 +751,58 @@ final class AdminView {
             + "  } else { var v=m[msg];if(v){notie.alert({type:v[1],text:v[0],time:4});} }\n"
             + "}\n"
             + "})();\n</script>\n";
+    }
+
+    /** The box where the files that came back from the courts are dropped in. */
+    static String importBlock() {
+        StringBuilder sb = new StringBuilder();
+        sb.append("<section class=\"import-block\">")
+          .append("<h2 class=\"courts-title\">استيراد ملفات الأداة (الأوفلاين)</h2>")
+          .append("<p class=\"courts-note\">الملفات اللي بتبعتها المحاكم على واتساب. اختار كل الملفات مرة واحدة، ")
+          .append("والبرنامج يضيفها تسجيلات ويقول كل ملف اتحفظ ولا اترفض وليه. نفس الملف لو وصل مرتين بيتحسب مرة واحدة. ")
+          .append("لو الجهة مش في قائمة المحاكم، البرنامج بيضيفها لوحده.</p>")
+          .append("<form method=\"post\" action=\"/admin/import\" enctype=\"multipart/form-data\" class=\"import-form\">")
+          .append("<input class=\"input\" type=\"file\" name=\"files\" multiple accept=\".txt,text/plain\" required>")
+          .append("<button class=\"btn\" type=\"submit\">استيراد الملفات</button>")
+          .append("</form>")
+          .append("<form method=\"get\" action=\"/admin/export-imported\" class=\"import-form\">")
+          .append("<button class=\"btn ghost\" type=\"submit\">تصدير كل المستورد إلى Excel</button>")
+          .append("</form>")
+          .append("</section>\n");
+        return sb.toString();
+    }
+
+    /** What happened to each employee row in each uploaded file, plus the totals. */
+    static String importResult(int year, List<Map<String, Object>> outcomes,
+                               int added, int rejected, int duplicate) {
+        StringBuilder sb = new StringBuilder(head("نتيجة الاستيراد — وزارة العدل"));
+        sb.append("<body class=\"admin\">\n<div class=\"band\"></div>\n<main class=\"page\">\n");
+        sb.append("<section class=\"card wide\">\n");
+        sb.append("<h1>نتيجة استيراد ملفات الأداة</h1>\n");
+        sb.append("<p class=\"lead\">اتضاف ").append(added).append(" تسجيل · مرفوض ").append(rejected)
+          .append(" · مكرر ").append(duplicate).append("</p>\n");
+        sb.append("<div class=\"table-wrap\"><table class=\"grid\"><thead><tr>")
+          .append("<th>الملف</th><th>المحكمة / الجهة</th><th>الموظف</th><th>الرقم</th><th>النتيجة</th><th>السبب</th>")
+          .append("</tr></thead><tbody>");
+        for (Map<String, Object> row : outcomes) {
+            String status = str(row.get("status"));
+            String label = "added".equals(status) ? "اتضاف" : ("duplicate".equals(status) ? "مكرر" : "مرفوض");
+            sb.append("<tr>")
+              .append("<td class=\"mono\">").append(esc(str(row.get("file")))).append("</td>")
+              .append("<td>").append(esc(str(row.get("court")))).append("</td>")
+              .append("<td class=\"name\">").append(esc(str(row.get("employee")))).append("</td>")
+              .append("<td class=\"mono\">").append(esc(str(row.get("phone")))).append("</td>")
+              .append("<td>").append(label).append("</td>")
+              .append("<td>").append(esc(str(row.get("reason")))).append("</td>")
+              .append("</tr>\n");
+        }
+        sb.append("</tbody></table></div>\n");
+        sb.append("<div class=\"modal-actions\"><a class=\"btn\" href=\"/admin\">رجوع للوحة الإدارة</a>")
+          .append("<a class=\"btn ghost\" href=\"/admin/export-imported\">تصدير المستورد إلى Excel</a></div>\n");
+        sb.append("</section>\n");
+        sb.append(footer(year));
+        sb.append("</main>\n</body>\n</html>\n");
+        return sb.toString();
     }
 
     // ------------------------------------------------------------------ utils

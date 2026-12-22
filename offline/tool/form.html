@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>تسجيل بيانات الموظف — وزارة العدل</title>
+<style>
+  :root{--gold:#AD8D42;--olive:#4C5717;--cream:#F7F4EC;--line:#E6DCC4;--ink:#2b2b2b;--muted:#7a7466}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--cream);color:var(--ink);font-family:"Segoe UI","Tahoma",sans-serif}
+  .band{height:14px;background:var(--gold)}
+  main{max-width:760px;margin:0 auto;padding:22px 18px 40px}
+  .head{display:flex;align-items:center;gap:14px;margin-bottom:14px}
+  .emblem{width:58px;height:58px;border-radius:50%;border:2px solid var(--gold);display:flex;align-items:center;justify-content:center;color:var(--gold);font-size:12px}
+  .org{font-size:13px;color:var(--muted)}
+  h1{font-size:20px;margin:2px 0 0}
+  .card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:16px 18px;margin-bottom:14px}
+  .card h2{font-size:15px;margin:0 0 10px;color:var(--olive)}
+  .facts{display:grid;grid-template-columns:1fr 1fr;gap:6px 18px;font-size:13px}
+  .facts div{display:flex;justify-content:space-between;border-bottom:1px dashed var(--line);padding:3px 0}
+  .facts b{font-weight:600;color:var(--muted);font-size:12px}
+  .facts span{direction:ltr;font-family:Consolas,monospace}
+  label{display:block;font-size:13px;margin:10px 0 4px;color:var(--muted)}
+  input,select{width:100%;padding:9px 10px;border:1px solid var(--line);border-radius:10px;font-size:15px;font-family:inherit;background:#fff}
+  input[dir=ltr]{direction:ltr}
+  .row{display:grid;grid-template-columns:1fr 200px 40px;gap:8px;align-items:end;margin-bottom:8px}
+  .row .del{background:#fff;border:1px solid var(--line);border-radius:10px;color:#8B2500;cursor:pointer;height:40px;font-size:16px}
+  button{font-family:inherit;cursor:pointer}
+  .btn{background:var(--gold);color:#fff;border:0;border-radius:10px;padding:11px 18px;font-size:15px}
+  .btn.ghost{background:#fff;color:var(--olive);border:1px solid var(--line)}
+  .actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}
+  .msg{margin-top:12px;font-size:14px;line-height:1.7}
+  .msg.ok{color:var(--olive)}
+  .msg.err{color:#8B2500}
+  .hint{font-size:12px;color:var(--muted);margin-top:6px;line-height:1.6}
+  .foot{margin-top:18px;text-align:center;font-size:12px;color:var(--muted)}
+</style>
+</head>
+<body>
+<div class="band"></div>
+<main>
+  <div class="head">
+    <div class="emblem">شعار</div>
+    <div>
+      <div class="org">جمهورية مصر العربية — وزارة العدل — قطاع التفتيش القضائي</div>
+      <h1>تسجيل بيانات الموظف</h1>
+    </div>
+  </div>
+
+  <section class="card">
+    <h2>البيانات اللي الأداة قرأتها من الجهاز</h2>
+    <div class="facts" id="facts"></div>
+    <p class="hint">لو أي قيمة فوق غلط أو فاضية، متكملش — كلّم المسؤول.</p>
+  </section>
+
+  <section class="card">
+    <h2>بيانات الموظف</h2>
+    <label for="court">المحكمة / الجهة</label>
+    <select id="court"></select>
+    <div id="otherWrap" hidden>
+      <label for="other">اكتب اسم المحكمة أو الجهة</label>
+      <input id="other" type="text" maxlength="120" placeholder="مثال: مصلحة الشهر العقاري - فرع الدقي">
+    </div>
+
+    <div id="people"></div>
+    <div class="actions">
+      <button class="btn ghost" type="button" id="add">+ موظف آخر</button>
+    </div>
+    <p class="hint">كل موظف بيتنزل له ملف لوحده. لو الجهاز عليه أكتر من موظف، ضيف صف لكل واحد قبل الحفظ.</p>
+  </section>
+
+  <div class="actions">
+    <button class="btn" type="button" id="save">حفظ وتنزيل الملفات</button>
+  </div>
+  <div class="msg" id="msg"></div>
+  <div class="foot">جميع الحقوق محفوظة © وزارة العدل <span id="year"></span></div>
+</main>
+
+<script src="facts.js"></script>
+<script src="courts.js"></script>
+<script>
+(function () {
+  var F = window.FACTS || {};
+  var raw = (window.COURTS_TEXT || '');
+  var courts = [];
+  raw.split(/\r?\n/).forEach(function (line) {
+    var t = line.trim();
+    if (!t || t.charAt(0) === '#' || t.toLowerCase() === 'court' || t === 'المحكمة') return;
+    if (t.charAt(0) === '"' && t.charAt(t.length - 1) === '"' && t.length > 1) t = t.slice(1, -1).trim();
+    if (t && courts.indexOf(t) < 0) courts.push(t);
+  });
+
+  document.getElementById('year').textContent = new Date().getFullYear();
+
+  var factsBox = document.getElementById('facts');
+  function fact(label, value) {
+    var d = document.createElement('div');
+    var b = document.createElement('b'); b.textContent = label;
+    var s = document.createElement('span'); s.textContent = value || '—';
+    d.appendChild(b); d.appendChild(s); factsBox.appendChild(d);
+  }
+  fact('الكمبيوتر', F.computer);
+  fact('الكارت', F.adapter);
+  fact('آي بي الجهاز', F.ip);
+  fact('بوابة الشبكة', F.gateway);
+  fact('MAC الكارت', F.mac);
+  fact('ويندوز', F.windows);
+
+  var sel = document.getElementById('court');
+  var otherWrap = document.getElementById('otherWrap');
+  var otherInput = document.getElementById('other');
+  if (F.fixedCourt) {
+    var o = document.createElement('option'); o.value = F.fixedCourt; o.textContent = F.fixedCourt;
+    sel.appendChild(o); sel.value = F.fixedCourt; sel.disabled = true;
+  } else {
+    var blank = document.createElement('option'); blank.value = ''; blank.textContent = '— اختر المحكمة —';
+    sel.appendChild(blank);
+    courts.forEach(function (c) {
+      var o = document.createElement('option'); o.value = c; o.textContent = c; sel.appendChild(o);
+    });
+    var other = document.createElement('option'); other.value = '__other__'; other.textContent = 'جهة أخرى (اكتب الاسم)';
+    sel.appendChild(other);
+    if (courts.length === 0) { sel.value = '__other__'; otherWrap.hidden = false; }
+    sel.addEventListener('change', function () {
+      otherWrap.hidden = sel.value !== '__other__';
+      if (sel.value === '__other__') otherInput.focus();
+    });
+  }
+
+  var peopleBox = document.getElementById('people');
+  function addRow(name, phone) {
+    var row = document.createElement('div');
+    row.className = 'row';
+    var n = document.createElement('div');
+    var nl = document.createElement('label'); nl.textContent = 'اسم الموظف';
+    var ni = document.createElement('input'); ni.type = 'text'; ni.className = 'p-name'; ni.maxLength = 80;
+    ni.placeholder = 'الاسم كما هو في العمل'; ni.value = name || '';
+    n.appendChild(nl); n.appendChild(ni);
+    var p = document.createElement('div');
+    var pl = document.createElement('label'); pl.textContent = 'رقم الواتساب';
+    var pi = document.createElement('input'); pi.type = 'tel'; pi.className = 'p-phone'; pi.maxLength = 11;
+    pi.setAttribute('dir', 'ltr'); pi.placeholder = '01xxxxxxxxx'; pi.value = phone || '';
+    p.appendChild(pl); p.appendChild(pi);
+    var del = document.createElement('button');
+    del.type = 'button'; del.className = 'del'; del.textContent = '×';
+    del.title = 'حذف الصف';
+    del.addEventListener('click', function () {
+      if (peopleBox.children.length > 1) row.remove();
+    });
+    row.appendChild(n); row.appendChild(p); row.appendChild(del);
+    peopleBox.appendChild(row);
+  }
+  addRow();
+  document.getElementById('add').addEventListener('click', function () { addRow(); });
+
+  function pad(n) { return (n < 10 ? '0' : '') + n; }
+  function stamp() {
+    var d = new Date();
+    return d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) + '-' + pad(d.getHours()) + pad(d.getMinutes());
+  }
+  function isoNow() {
+    var d = new Date();
+    var off = -d.getTimezoneOffset();
+    var sign = off >= 0 ? '+' : '-';
+    var abs = Math.abs(off);
+    return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + 'T' +
+      pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds()) +
+      sign + pad(Math.floor(abs / 60)) + ':' + pad(abs % 60);
+  }
+
+  var msg = document.getElementById('msg');
+  function show(text, ok) {
+    msg.textContent = text;
+    msg.className = 'msg ' + (ok ? 'ok' : 'err');
+  }
+
+  function courtValue() {
+    if (sel.disabled) return sel.value.trim();
+    if (sel.value === '__other__') return otherInput.value.trim();
+    return sel.value.trim();
+  }
+
+  function download(fileName, text) {
+    var blob = new Blob(['\uFEFF' + text], { type: 'text/plain;charset=utf-8' });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = fileName;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function () { URL.revokeObjectURL(url); a.remove(); }, 4000);
+  }
+
+  document.getElementById('save').addEventListener('click', function () {
+    var court = courtValue();
+    if (!court) { show('اختر المحكمة أو اكتب اسم الجهة الأول.', false); return; }
+    var rows = [].slice.call(peopleBox.querySelectorAll('.row'));
+    var people = [];
+    for (var i = 0; i < rows.length; i++) {
+      var name = rows[i].querySelector('.p-name').value.trim();
+      var phone = rows[i].querySelector('.p-phone').value.trim();
+      if (!name) { show('صف ' + (i + 1) + ': اكتب اسم الموظف.', false); rows[i].querySelector('.p-name').focus(); return; }
+      if (!/^01[0-9]{9}$/.test(phone)) { show('صف ' + (i + 1) + ': رقم الواتساب لازم 11 رقم ويبدأ بـ 01.', false); rows[i].querySelector('.p-phone').focus(); return; }
+      people.push({ name: name, phone: phone });
+    }
+    if (!F.ip) { show('آي بي الجهاز فاضي — اتأكد إن الجهاز متوصل بالشبكة، أو كلّم المسؤول.', false); return; }
+
+    var when = isoNow();
+    var st = stamp();
+    var comp = (F.computer || 'PC').replace(/[^A-Za-z0-9\-_]/g, '') || 'PC';
+    var num = F.courtNumber || '00';
+
+    people.forEach(function (person, index) {
+      var lines = [
+        'المحكمة = ' + court,
+        'الكمبيوتر = ' + (F.computer || ''),
+        'الموظف = ' + person.name,
+        'الواتساب = ' + person.phone,
+        'آي بي الجهاز = ' + (F.ip || ''),
+        'بوابة الشبكة = ' + (F.gateway || ''),
+        'الكارت = ' + (F.adapter || ''),
+        'MAC الكارت = ' + (F.mac || ''),
+        'ويندوز = ' + (F.windows || ''),
+        'وقت القراءة = ' + when,
+        'نسخة الأداة = 1'
+      ];
+      var fileName = 'court-' + num + '__' + comp + '__' + st + (people.length > 1 ? '-' + (index + 1) : '') + '.txt';
+      download(fileName, lines.join('\r\n') + '\r\n');
+    });
+
+    show('تم. اتنزل ' + people.length + ' ملف في فولدر التنزيلات (Downloads). ' +
+         'ابعتها على واتساب للمسؤول كـ «مستند». ' +
+         (people.length > 1 ? 'لو المتصفح سأل عن تنزيل أكتر من ملف، اختار «السماح».' : ''), true);
+  });
+})();
+</script>
+</body>
+</html>
