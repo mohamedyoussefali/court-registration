@@ -55,6 +55,7 @@ final class AdminView {
                        Map<String, Object> summary,
                        Set<String> releasedIps,
                        boolean updateMode,
+                       String gatewayOverride, String detectedGateway,
                        String qName, String qPhone, Long courtId,
                        int filtered, int total, int pageNo, int pageSize,
                        String message) {
@@ -69,6 +70,9 @@ final class AdminView {
         sb.append("<form method=\"post\" action=\"/admin/logout\" class=\"logout\">")
           .append("<button class=\"btn ghost\" type=\"submit\">خروج</button></form>\n");
         sb.append("</div>\n<div class=\"rule\"></div>\n");
+
+        String flash = flash(message);
+        if (!flash.isEmpty()) sb.append(flash);
 
         sb.append("<div class=\"updmode ").append(updateMode ? "on" : "off").append("\">")
           .append("<span class=\"updlabel\">وضع التحديث</span>")
@@ -86,6 +90,37 @@ final class AdminView {
           .append("<button class=\"btn small\" type=\"submit\">")
           .append(updateMode ? "اقفل وضع التحديث" : "افتح وضع التحديث").append("</button>")
           .append("</form></div>\n");
+
+        sb.append("<div class=\"gwbox\">")
+          .append("<span class=\"updlabel\">بوابة الشبكة</span>")
+          .append("<span class=\"pill ").append(gatewayOverride.isEmpty() ? "on" : "off").append("\">")
+          .append(gatewayOverride.isEmpty() ? "تلقائي" : "يدوي").append("</span>")
+          .append("<form method=\"post\" action=\"/admin/gateway\">")
+          .append("<input class=\"input mono\" name=\"value\" dir=\"ltr\" maxlength=\"15\"")
+          .append(" value=\"").append(esc(gatewayOverride)).append("\"")
+          .append(" placeholder=\"").append(esc(detectedGateway == null ? "" : detectedGateway)).append("\">")
+          .append("<button class=\"btn small\" type=\"submit\">حفظ</button>")
+          .append("<input type=\"hidden\" name=\"back\" value=\"")
+          .append(esc(queryString(qName, qPhone, courtId, pageSize))).append("\">")
+          .append("</form>")
+          .append("<form method=\"post\" action=\"/admin/gateway\">")
+          .append("<input type=\"hidden\" name=\"value\" value=\"\">")
+          .append("<input type=\"hidden\" name=\"back\" value=\"")
+          .append(esc(queryString(qName, qPhone, courtId, pageSize))).append("\">")
+          .append("<button class=\"btn ghost small\" type=\"submit\">تلقائي</button>")
+          .append("</form>")
+          .append("<form method=\"post\" action=\"/admin/gateway-fill\">")
+          .append("<input type=\"hidden\" name=\"back\" value=\"")
+          .append(esc(queryString(qName, qPhone, courtId, pageSize))).append("\">")
+          .append("<button class=\"btn ghost small\" type=\"submit\">تعبئة التسجيلات الفاضية</button>")
+          .append("</form>")
+          .append("<span class=\"updnote\">")
+          .append(gatewayOverride.isEmpty()
+                  ? "القيمة المكتشفة على السيرفر: " + esc(detectedGateway == null || detectedGateway.isEmpty()
+                    ? "مش معروف" : detectedGateway)
+                    + ". لو غلط، اكتب البوابة الصح واضغط حفظ، وهتتسجل لكل التسجيلات الجديدة."
+                  : "كل التسجيلات الجديدة بتاخد البوابة دي بدل القيمة التلقائية. اضغط «تلقائي» عشان ترجع للكشف.")
+          .append("</span></div>\n");
 
         sb.append("<div class=\"summary\">")
           .append(scard("المحاكم المسجّلة", str(summary.get("courtsRegistered"))
@@ -307,6 +342,69 @@ final class AdminView {
 
     // ------------------------------------------------------------------ parts
 
+    /**
+     * The result of the action, written into the page itself. It arrives with the redirect, so it
+     * is there after the reload, at the top, in Arabic, without a toast that can be missed.
+     */
+    private static String flash(String message) {
+        if (message == null || message.isEmpty()) return "";
+        String text;
+        boolean ok;
+        if (message.startsWith("gateway_filled")) {
+            String n = message.split("\\.").length > 1 ? message.split("\\.")[1] : "0";
+            return "<div class=\"flash ok\" role=\"status\"><span class=\"flash-text\">"
+                    + esc("تمت تعبئة بوابة الشبكة في " + n + " تسجيل كان فاضي.")
+                    + "</span><button class=\"flash-x\" type=\"button\" aria-label=\"إغلاق\" "
+                    + "onclick=\"this.parentNode.remove()\">&times;</button></div>\n";
+        }
+        if (message.startsWith("court_reloaded")) {
+            String[] parts = message.split("\\.");
+            String added = parts.length > 1 ? parts[1] : "0";
+            String removed = parts.length > 2 ? parts[2] : "0";
+            String held = parts.length > 3 ? parts[3] : "0";
+            text = "تمت قراءة ملف المحاكم: أضيفت " + added + " محكمة، واتشالت " + removed + ".";
+            if (!"0".equals(held)) {
+                text += " ومحاكم ليها تسجيلات اتقفلت واتخفت بدل ما تتشال: " + held + ".";
+            }
+            ok = true;
+        } else {
+            switch (message) {
+                case "court_opened": text = "تم فتح المحكمة للتسجيل."; ok = true; break;
+                case "court_closed": text = "تم غلق المحكمة: مش هتظهر في قائمة التسجيل."; ok = true; break;
+                case "court_hidden": text = "تم إخفاء المحكمة من قائمة التسجيل."; ok = true; break;
+                case "court_shown": text = "المحكمة رجعت تظهر في قائمة التسجيل."; ok = true; break;
+                case "court_added": text = "تمت إضافة المحكمة."; ok = true; break;
+                case "court_renamed": text = "تم تعديل اسم المحكمة. التسجيلات القديمة بتحتفظ بالاسم القديم."; ok = true; break;
+                case "court_deleted": text = "تم حذف المحكمة من القائمة."; ok = true; break;
+                case "deleted": text = "تم حذف التسجيل."; ok = true; break;
+                case "updated": text = "تم حفظ التعديل."; ok = true; break;
+                case "device_released": text = "تم فتح الجهاز: يقدر يسجّل منه تاني، والحجب بيرجع بعد ما يسجّل."; ok = true; break;
+                case "update_mode_on": text = "وضع التحديث اتفتح: الأجهزة اللي سجّلت هتشوف الفورم متعبّي ببياناتها."; ok = true; break;
+                case "update_mode_off": text = "وضع التحديث اتقفل: الأجهزة اللي سجّلت هتشوف كارت «تم تسجيل محكمتك بالفعل»."; ok = true; break;
+                case "court_has_records":
+                    text = "مش هينفع تحذف المحكمة دي: فيها تسجيلات مسجّلة بالفعل. "
+                            + "لو مش عايزها تظهر للموظفين، استخدم «إخفاء» أو «غلق التسجيل» بدل الحذف.";
+                    ok = false; break;
+                case "court_exists": text = "في محكمة تانية بنفس الاسم بالفعل. اختار اسم مختلف."; ok = false; break;
+                case "court_noname": text = "اكتب اسم المحكمة الأول."; ok = false; break;
+                case "court_reload_failed": text = "تعذرت قراءة ملف المحاكم، راجع الملف وحاول تاني."; ok = false; break;
+                case "device_norelease": text = "التسجيل ده مفيهوش آي بي جهاز، فمفيش جهاز يتفتح."; ok = false; break;
+                case "gateway_saved": text = "تم حفظ بوابة الشبكة: التسجيلات الجديدة هتاخد القيمة دي."; ok = true; break;
+                case "gateway_auto": text = "بوابة الشبكة رجعت للكشف التلقائي."; ok = true; break;
+                case "gateway_invalid": text = "العنوان مش صحيح. اكتبه بالشكل 192.168.1.1."; ok = false; break;
+                case "notfound": text = "الحاجة اللي طلبتها مش موجودة. حدّث الصفحة وحاول تاني."; ok = false; break;
+                case "invalid": text = "البيانات مش صحيحة، راجع الاسم والرقم."; ok = false; break;
+                case "dup_name": text = "الاسم مسجّل بالفعل لموظف تاني."; ok = false; break;
+                case "dup_phone": text = "رقم الواتساب مسجّل بالفعل."; ok = false; break;
+                default: text = message; ok = true; break;
+            }
+        }
+        return "<div class=\"flash " + (ok ? "ok" : "warn") + "\" role=\"status\">"
+                + "<span class=\"flash-text\">" + esc(text) + "</span>"
+                + "<button class=\"flash-x\" type=\"button\" aria-label=\"إغلاق\" "
+                + "onclick=\"this.parentNode.remove()\">&times;</button></div>\n";
+    }
+
     /** One number at the top of the admin page. */
     private static String scard(String label, String value) {
         return "<div class=\"scard\"><span class=\"slabel\">" + esc(label)
@@ -469,6 +567,17 @@ final class AdminView {
             + ".courts-counts{font-size:13px;font-weight:700;color:var(--olive);background:var(--cream);"
             + "border:1px solid var(--cream-line);border-radius:20px;padding:2px 12px}"
             + ".courts-note{margin:0 0 12px;font-size:12.5px;color:var(--muted);line-height:1.8}"
+            + ".gwbox{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 12px;"
+            + "padding:9px 14px;border-radius:12px;border:1px solid var(--cream-line);background:var(--cream)}"
+            + ".gwbox form{display:flex;gap:6px;margin:0}"
+            + ".gwbox .input{width:150px;padding:7px 10px;font-size:14px}"
+            + ".flash{display:flex;align-items:flex-start;gap:10px;margin:0 0 12px;padding:11px 14px;"
+            + "border-radius:12px;font-size:14.5px;font-weight:700;line-height:1.8;border:1px solid}"
+            + ".flash.ok{background:#F2F5E6;border-color:#CBD3A8;color:var(--olive)}"
+            + ".flash.warn{background:#F9EEE9;border-color:#E4C3B6;color:var(--brick)}"
+            + ".flash-text{flex:1}"
+            + ".flash-x{border:0;background:transparent;color:inherit;font-size:20px;line-height:1;"
+            + "cursor:pointer;font-family:inherit;padding:0 2px}"
             + ".updmode{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 12px;"
             + "padding:9px 14px;border-radius:12px;border:1px solid var(--cream-line);background:var(--cream)}"
             + ".updmode.on{background:#F2F5E6;border-color:#CBD3A8}"
@@ -572,8 +681,13 @@ final class AdminView {
             + "  var ask=n&&n!=='0'?'حذف محكمة «'+name+'»؟ فيها '+n+' تسجيل، فالحذف مش هينفع قبل ما التسجيلات تتشال.'"
             + ":'حذف محكمة «'+name+'» نهائيًا من القائمة؟';\n"
             + "  function go(){document.getElementById('courtDeleteId').value=id;courtDeleteForm.submit();}\n"
-            + "  if(window.notie&&notie.confirm){notie.confirm({text:ask,submitText:'حذف',cancelText:'إلغاء',submit:go,cancel:function(){}});}\n"
-            + "  else if(confirm(ask)){go();}\n"
+            + "  if(window.notie&&notie.confirm){\n"
+            + "    notie.confirm({text:ask,submitText:'حذف',cancelText:'إلغاء',submit:go,cancel:function(){}});\n"
+            + "    setTimeout(function(){\n"
+            + "      var btns=document.querySelectorAll('.notie-background .notie-button');\n"
+            + "      if(btns.length){btns[0].onclick=function(){go();};}\n"
+            + "    },0);\n"
+            + "  } else if(confirm(ask)){go();}\n"
             + "})});\n"
             + "var cf=document.getElementById('courtFilter');\n"
             + "if(cf){cf.addEventListener('input',function(){\n"
@@ -583,7 +697,8 @@ final class AdminView {
             + "  });\n"
             + "})};\n"
             + "var msg=" + jsString(message) + ";\n"
-            + "if(msg&&window.notie&&notie.alert){\n"
+            + "if(msg){window.scrollTo(0,0);}\n"
+            + "if(false&&msg&&window.notie&&notie.alert){\n"
             + "  var m={updated:['تم حفظ التعديل.',1],deleted:['تم حذف التسجيل.',1],court_opened:['تم فتح المحكمة للتسجيل.',1],"
             + "court_closed:['تم غلق المحكمة.',1],court_hidden:['تم إخفاء المحكمة من قائمة التسجيل.',1],"
             + "court_shown:['المحكمة رجعت تظهر في قائمة التسجيل.',1],court_added:['تمت إضافة المحكمة.',1],"

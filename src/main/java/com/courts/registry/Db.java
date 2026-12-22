@@ -682,6 +682,21 @@ public final class Db implements AutoCloseable {
         }
     }
 
+    /** Fills the gateway on every record that has none. Returns how many rows changed. */
+    public int fillEmptyGateways(String gateway) {
+        if (gateway == null || gateway.isEmpty()) return 0;
+        synchronized (lock) {
+            try (PreparedStatement ps = conn.prepareStatement(
+                    "UPDATE registrations SET router_gateway = ?"
+                            + " WHERE router_gateway IS NULL OR TRIM(router_gateway) = ''")) {
+                ps.setString(1, gateway);
+                return ps.executeUpdate();
+            } catch (SQLException e) {
+                throw new IllegalStateException("could not fill the empty gateways", e);
+            }
+        }
+    }
+
     // ---------------------------------------------------------------- settings
 
     public String setting(String key, String fallback) {

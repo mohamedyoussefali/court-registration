@@ -7,6 +7,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -61,22 +62,36 @@ public final class NetInfo {
         final List<String> hops;
         final boolean onLink;
         final String note;
+        /** The interface the default gateway was read from, when that is how it was found. */
+        final String source;
 
         Lookup(String gateway, List<String> hops, boolean onLink, String note) {
+            this(gateway, hops, onLink, note, null);
+        }
+
+        Lookup(String gateway, List<String> hops, boolean onLink, String note, String source) {
             this.gateway = gateway;
             this.hops = hops;
             this.onLink = onLink;
             this.note = note;
+            this.source = source;
         }
     }
 
     public Lookup lookup(String clientIp) {
         String ip = clientIp == null ? "" : clientIp.trim();
-        if (!resolvable(ip)) {
+        boolean here = !ip.isEmpty() && (ip.startsWith("127.") || ip.equals("::1")
+                || "0:0:0:0:0:0:0:1".equals(ip) || isLocalAddress(ip));
+        if (!resolvable(ip) && !here) {
             return log(new Lookup(null, Collections.emptyList(), false, "not a routable IPv4 address"));
         }
-        if (isLocalAddress(ip)) {
-            return log(new Lookup(null, Collections.emptyList(), true, "the client is this server"));
+        if (here) {
+            // The page was opened on the server's own PC (localhost, or its own LAN address), so
+            // the machine the employee is sitting at is this one: its gateway is the server's own.
+            Gateway own = defaultGateway();
+            return log(new Lookup(own.address, Collections.emptyList(), true,
+                    "the client is this server's own machine; its gateway is the server's default gateway",
+                    own.source));
         }
         CachedLookup cached = lookups.get(ip);
         long now = System.currentTimeMillis();
@@ -91,8 +106,10 @@ public final class NetInfo {
         boolean onLink = onLocalLink(ip, hops);
 
         if (onLink) {
-            return new Lookup(defaultGateway(), hops, true,
-                    "client is on this server's own link; the server's default gateway is the client's gateway");
+            Gateway own = defaultGateway();
+            return new Lookup(own.address, hops, true,
+                    "client is on this server's own link; the server's default gateway is the client's gateway",
+                    own.source);
         }
         if (hops.isEmpty()) {
             return new Lookup(null, hops, false, "the trace returned no hops; gateway left empty");
@@ -114,6 +131,9 @@ public final class NetInfo {
         List<String> shown = new ArrayList<>();
         for (String hop : lookup.hops) shown.add(hop.isEmpty() ? "*" : hop);
         sb.append("  hops=").append(shown.isEmpty() ? "[]" : String.join(" > ", shown));
+        if (lookup.source != null && !lookup.source.isEmpty()) {
+            sb.append("  from=").append(lookup.source);
+        }
         sb.append("  (").append(lookup.note).append(')');
         System.out.println(sb);
         System.out.flush();
@@ -175,35 +195,152 @@ public final class NetInfo {
         return !routed;
     }
 
-    private String defaultGateway() {
-        if (windows) {
-            // The active-routes table is numeric, so it reads the same on a non-English Windows
-            // where the `ipconfig` labels are translated. Line shape:
-            //   0.0.0.0          0.0.0.0      192.168.1.1    192.168.1.10     35
-            String routes = run(Arrays.asList("route", "print", "-4"), 3000);
-            if (routes != null) {
-                for (String line : routes.split("\\R")) {
-                    String trimmed = line.trim();
-                    if (!trimmed.startsWith("0.0.0.0")) continue;
-                    List<String> found = new ArrayList<>();
-                    Matcher matcher = IPV4_IN_TEXT.matcher(trimmed);
-                    while (matcher.find()) found.add(matcher.group());
-                    if (found.size() >= 3) return found.get(2);
+    /** A default gateway and the interface it was read from. */
+    private static final class Gateway {
+        final String address;
+        final String source;
+
+        Gateway(String address, String source) {
+            this.address = address;
+            this.source = source;
+        }
+    }
+
+    /**
+     * Adapter names that never carry a court's default route: Hyper-V / WSL / Docker virtual
+     * switches, Radmin and other VPN tunnels, VMware, VirtualBox, TAP/TUN, loopback. A court PC with
+     * Radmin or WSL installed has several addresses, and picking the wrong one produces a gateway
+     * that is silently wrong for every registration.
+     */
+    private static final Pattern VIRTUAL_IFACE = Pattern.compile(
+            "(?i)(hyper-?v|vethernet|wsl|docker|radmin|tap[- ]|tun[0-9]|tunnel|vmware|virtualbox|"
+            + "loopback|zerotier|tailscale|wireguard|openvpn|anyconnect|fortinet|hamachi|neorouter|"
+            + "vpn|teredo|isatap|bluetooth|virtual|pseudo)");
+
+    private Gateway defaultGateway() {
+        return windows ? windowsDefaultGateway() : unixDefaultGateway();
+    }
+
+    /** The server's own default gateway, for the admin page to show as the detected value. */
+    public String serverDefaultGateway() {
+        Gateway own = defaultGateway();
+        return own.address;
+    }
+
+    private Gateway windowsDefaultGateway() {
+        // route print -4 gives one row per default route with its interface address and metric;
+        // ipconfig gives the adapter name behind each address. The lowest-metric route on a real
+        // adapter wins, so a Radmin or vEthernet adapter never decides the gateway.
+        String routes = run(Arrays.asList("route", "print", "-4"), 4000);
+        String config = run(Arrays.asList("ipconfig"), 4000);
+        Map<String, String> nameByAddress = adapterNames(config);
+
+        Gateway best = null;
+        int bestMetric = Integer.MAX_VALUE;
+        Gateway fallback = null;
+        int fallbackMetric = Integer.MAX_VALUE;
+        if (routes != null) {
+            for (String line : routes.split("\\R")) {
+                String trimmed = line.trim();
+                if (!trimmed.startsWith("0.0.0.0")) continue;
+                List<String> found = new ArrayList<>();
+                Matcher matcher = IPV4_IN_TEXT.matcher(trimmed);
+                while (matcher.find()) found.add(matcher.group());
+                if (found.size() < 4) continue;
+                String gateway = found.get(2);
+                String ifaceAddress = found.get(3);
+                // The metric is the last number on the row and is not an address, so it is read
+                // from the text after the interface address.
+                int metric = 0;
+                int at = trimmed.lastIndexOf(ifaceAddress);
+                if (at >= 0) {
+                    Matcher tail = Pattern.compile("(\\d+)\\s*$").matcher(trimmed.substring(at + ifaceAddress.length()));
+                    if (tail.find()) {
+                        try {
+                            metric = Integer.parseInt(tail.group(1));
+                        } catch (NumberFormatException ignored) {
+                            metric = 0;
+                        }
+                    }
+                }
+                String name = nameByAddress.get(ifaceAddress);
+                String source = (name == null ? ifaceAddress : name) + " metric " + metric;
+                Gateway candidate = new Gateway(gateway, source);
+                if (metric < fallbackMetric) {
+                    fallbackMetric = metric;
+                    fallback = candidate;
+                }
+                boolean virtual = name != null && VIRTUAL_IFACE.matcher(name).find();
+                if (virtual) continue;
+                if (metric < bestMetric) {
+                    bestMetric = metric;
+                    best = candidate;
                 }
             }
-            String config = run(Arrays.asList("ipconfig"), 3000);
-            if (config == null) return null;
+        }
+        if (best != null) return best;
+        if (fallback != null) return fallback;
+
+        // Last resort: the localised ipconfig line, which only ever has one default gateway.
+        if (config != null) {
             for (String line : config.split("\\R")) {
                 if (!line.toLowerCase(Locale.ROOT).contains("gateway")) continue;
                 Matcher matcher = IPV4_IN_TEXT.matcher(line);
-                if (matcher.find()) return matcher.group();
+                if (matcher.find()) return new Gateway(matcher.group(), "ipconfig");
             }
-            return null;
         }
-        String route = run(Arrays.asList("ip", "route", "show", "default"), 2000);
-        if (route == null) return null;
-        Matcher matcher = Pattern.compile("\\bvia\\s+(\\S+)").matcher(route);
-        return matcher.find() && IPV4.matcher(matcher.group(1)).matches() ? matcher.group(1) : null;
+        return new Gateway(null, null);
+    }
+
+    /** Address to adapter name, from the ipconfig blocks. */
+    private static Map<String, String> adapterNames(String ipconfig) {
+        Map<String, String> out = new LinkedHashMap<>();
+        if (ipconfig == null) return out;
+        String header = "";
+        for (String raw : ipconfig.split("\\R")) {
+            String line = raw.trim();
+            if (line.isEmpty()) continue;
+            if (line.endsWith(":") && !line.contains(" . ")) {
+                header = cleanHeader(line);
+                continue;
+            }
+            if (!line.toLowerCase(Locale.ROOT).contains("ipv4")) continue;
+            Matcher matcher = IPV4_IN_TEXT.matcher(line);
+            if (matcher.find()) {
+                String address = matcher.group();
+                if (!out.containsKey(address)) out.put(address, header);
+            }
+        }
+        return out;
+    }
+
+    /** "Ethernet adapter vEthernet (WSL):" becomes "vEthernet (WSL)" (the word adapter is localised). */
+    private static String cleanHeader(String line) {
+        String header = line.substring(0, line.length() - 1).trim();
+        int at = header.toLowerCase(Locale.ROOT).lastIndexOf("adapter ");
+        if (at >= 0) header = header.substring(at + "adapter ".length()).trim();
+        return header;
+    }
+
+    private Gateway unixDefaultGateway() {
+        String routes = run(Arrays.asList("ip", "route", "show", "default"), 2000);
+        if (routes == null) return new Gateway(null, null);
+        Gateway best = null;
+        Gateway fallback = null;
+        for (String line : routes.split("\\R")) {
+            String trimmed = line.trim();
+            if (!trimmed.startsWith("default")) continue;
+            Matcher via = Pattern.compile("\\bvia\\s+(\\S+)").matcher(trimmed);
+            if (!via.find() || !IPV4.matcher(via.group(1)).matches()) continue;
+            Matcher dev = Pattern.compile("\\bdev\\s+(\\S+)").matcher(trimmed);
+            String name = dev.find() ? dev.group(1) : "";
+            Gateway candidate = new Gateway(via.group(1), name.isEmpty() ? null : name);
+            if (fallback == null) fallback = candidate;
+            if (!name.isEmpty() && VIRTUAL_IFACE.matcher(name).find()) continue;
+            best = candidate;
+            break;
+        }
+        return best != null ? best : (fallback != null ? fallback : new Gateway(null, null));
     }
 
     // ---------------------------------------------------------------- local

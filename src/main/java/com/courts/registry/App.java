@@ -38,7 +38,7 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public final class App {
 
-    static final String VERSION = "1.4.1";
+    static final String VERSION = "1.5.0";
 
     private static Db db;
     private static NetInfo net;
@@ -120,9 +120,18 @@ public final class App {
         app.post("/admin/court", App::adminCourt);
         app.post("/admin/device", App::adminDevice);
         app.post("/admin/update-mode", App::adminUpdateMode);
+        app.post("/admin/gateway", App::adminGateway);
+        app.post("/admin/gateway-fill", App::adminGatewayFill);
+        app.get("/admin/export-courts.xlsx", App::adminExportCourts);
 
-        app.start("0.0.0.0", port);
-        banner(port, dbFile, seed, courtCount, adminPassword);
+        // If the port is already taken (8080 is often busy on a work laptop), take the next free
+        // one and say so. Everything downstream uses the port actually bound.
+        int bound = firstFreePort(port, 10);
+        if (bound != port) {
+            System.out.println("[server] port " + port + " was busy, using " + bound);
+        }
+        app.start("0.0.0.0", bound);
+        banner(bound, dbFile, seed, courtCount, adminPassword);
     }
 
     // ---------------------------------------------------------------- routes
@@ -255,8 +264,13 @@ public final class App {
 
         // Everything below is best-effort and logged: a missing tool or a silent network leaves
         // the field empty rather than filling it with something that merely looks plausible.
-        NetInfo.Lookup netLookup = net.lookup(ip);
-        String gateway = netLookup.gateway;
+        String override = gatewayOverride();
+        NetInfo.Lookup netLookup = override.isEmpty() ? net.lookup(ip) : null;
+        String gateway = override.isEmpty() ? netLookup.gateway : override;
+        if (!override.isEmpty()) {
+            System.out.println("[net] gateway=" + override
+                    + "  from=admin override  (the gateway set by hand in the admin page)");
+        }
         String courtName = String.valueOf(court.get("name"));
         String createdAt = OffsetDateTime.now().toString();
 
@@ -407,7 +421,7 @@ public final class App {
 
     /**
      * Every address one machine may look like from here. The server's own PC is the awkward case:
-     * http://localhost:8080 and http://<its LAN address>:8080 are the same machine, so loopback and
+     * http://localhost:<port> and http://<its LAN address>:<port> are the same machine, so loopback and
      * the machine's own addresses collapse into one key set and the block holds across both.
      */
     private static List<String> deviceKeys(String ip) {
@@ -508,7 +522,7 @@ public final class App {
         int pageNo = Math.min(Math.max(1, intOrNull(ctx.queryParam("page"), 1)), pages);
         List<Map<String, Object>> rows = db.search(nameKey, phone, courtId, size, (pageNo - 1) * size);
         html(ctx, AdminView.page(year, rows, db.courtsWithStatus(), db.summary(), db.releasedIps(),
-                db.updateMode(),
+                db.updateMode(), gatewayOverride(), net.serverDefaultGateway(),
                 q == null ? "" : q, phone == null ? "" : phone, courtId,
                 filtered, total, pageNo, size, trimOrNull(ctx.queryParam("msg"))));
     }
@@ -751,10 +765,12 @@ public final class App {
 
         long courtId = ((Number) existing.get(0).get("court_id")).longValue();
         String courtName = str(existing.get(0).get("court_name"));
-        NetInfo.Lookup netLookup = net.lookup(ip);
+        String override = gatewayOverride();
+        NetInfo.Lookup netLookup = override.isEmpty() ? net.lookup(ip) : null;
+        String gateway = override.isEmpty() ? netLookup.gateway : override;
         try {
             List<Map<String, Object>> records = db.applyDeviceUpdate(courtId, courtName, ip,
-                    emptyToNull(netLookup.gateway), OffsetDateTime.now().toString(), valid);
+                    emptyToNull(gateway), OffsetDateTime.now().toString(), valid);
             Map<String, Object> body = new LinkedHashMap<>();
             body.put("ok", true);
             body.put("updated", true);
@@ -850,6 +866,94 @@ public final class App {
         redirectBack(ctx, ctx.formParam("back"), message);
     }
 
+    /** The gateway typed into the admin page, or empty when the automatic value is used. */
+    private static String gatewayOverride() {
+        String value = db.setting("gateway_override", "");
+        return value == null ? "" : value.trim();
+    }
+
+    private static void adminGateway(Context ctx) {
+        if (!isAdmin(ctx)) {
+            ctx.redirect("/admin");
+            return;
+        }
+        String value = trimOrNull(ctx.formParam("value"));
+        String message;
+        if (value == null) {
+            db.setSetting("gateway_override", "");
+            message = "gateway_auto";
+        } else if (!value.matches("^\\d{1,3}(\\.\\d{1,3}){3}$")) {
+            message = "gateway_invalid";
+        } else {
+            db.setSetting("gateway_override", value);
+            message = "gateway_saved";
+        }
+        redirectBack(ctx, ctx.formParam("back"), message);
+    }
+
+    /** Writes the current gateway (override or detected) onto every record that has none. */
+    private static void adminGatewayFill(Context ctx) {
+        if (!isAdmin(ctx)) {
+            ctx.redirect("/admin");
+            return;
+        }
+        String value = gatewayOverride();
+        if (value.isEmpty()) value = net.serverDefaultGateway();
+        int changed = value == null || value.isEmpty() ? 0 : db.fillEmptyGateways(value);
+        System.out.println("[net] gateway backfill=" + (value == null ? "-" : value) + " rows=" + changed);
+        redirectBack(ctx, ctx.formParam("back"), "gateway_filled." + changed);
+    }
+
+    /** One row per court that has registrations: the whole picture in one sheet. */
+    private static void adminExportCourts(Context ctx) {
+        if (!isAdmin(ctx)) {
+            ctx.redirect("/admin");
+            return;
+        }
+        List<String> headers = List.of("م", "المحكمة", "عدد الموظفين", "الموظفون", "أرقام الواتساب",
+                "بوابة الشبكة", "آي بي الجهاز", "وقت آخر تسجيل");
+        List<String[]> rows = new ArrayList<>();
+        int index = 1;
+        for (Map<String, Object> c : db.courtsWithStatus()) {
+            long id = ((Number) c.get("id")).longValue();
+            List<Map<String, Object>> records = db.search(null, null, id, 1_000_000, 0);
+            if (records.isEmpty()) continue;
+            StringBuilder names = new StringBuilder();
+            StringBuilder phones = new StringBuilder();
+            StringBuilder gateways = new StringBuilder();
+            StringBuilder devices = new StringBuilder();
+            String last = "";
+            for (Map<String, Object> r : records) {
+                if (names.length() > 0) {
+                    names.append(" / ");
+                    phones.append(" / ");
+                }
+                names.append(str(r.get("employee_name")));
+                phones.append(str(r.get("phone")));
+                String gw = str(r.get("router_gateway"));
+                if (!gw.isEmpty() && gateways.indexOf(gw) < 0) {
+                    if (gateways.length() > 0) gateways.append(" / ");
+                    gateways.append(gw);
+                }
+                String dev = str(r.get("device_ip"));
+                if (!dev.isEmpty() && devices.indexOf(dev) < 0) {
+                    if (devices.length() > 0) devices.append(" / ");
+                    devices.append(dev);
+                }
+                last = str(r.get("created_at"));
+            }
+            rows.add(new String[]{String.valueOf(index++), str(c.get("name")),
+                    String.valueOf(records.size()), names.toString(), phones.toString(),
+                    gateways.length() == 0 ? "" : gateways.toString(),
+                    devices.toString(), AdminView.prettyWhen(last)});
+        }
+        byte[] bytes = Xlsx.build("المحاكم المسجلة", headers, rows, new int[]{6, 34, 12, 40, 40, 20, 20, 20});
+        String stamp = java.time.LocalDate.now().toString();
+        ctx.header("Content-Disposition", "attachment; filename=\"courts-" + stamp + ".xlsx\"");
+        ctx.contentType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+        ctx.result(bytes);
+    }
+
     /** The switch that opens the form again on machines that already registered. */
     private static void adminUpdateMode(Context ctx) {
         if (!isAdmin(ctx)) {
@@ -935,6 +1039,20 @@ public final class App {
         // The copyright year is the machine's own date, stamped on every request, so it
         // becomes 2027 by itself on 1 January with nothing to edit and no restart.
         return indexHtml.replace("{{YEAR}}", Integer.toString(Year.now().getValue()));
+    }
+
+    /** The first port at or after {@code start} that can be bound, so a busy port never stops it. */
+    private static int firstFreePort(int start, int span) {
+        for (int i = 0; i <= span; i++) {
+            try (java.net.ServerSocket probe = new java.net.ServerSocket()) {
+                probe.setReuseAddress(true);
+                probe.bind(new java.net.InetSocketAddress("0.0.0.0", start + i));
+                return start + i;
+            } catch (Exception busy) {
+                // try the next one
+            }
+        }
+        return start;
     }
 
     private static void banner(int port, Path dbFile, CourtSeed seed, int courts, String adminPassword) {

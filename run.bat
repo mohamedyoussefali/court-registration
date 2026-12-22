@@ -7,6 +7,8 @@ chcp 65001 >nul
 cd /d "%~dp0"
 
 set "APP_PORT=8080"
+rem A port can be passed as the first argument: run.bat 9191
+if not "%~1"=="" set "APP_PORT=%~1"
 set "JAR=%~dp0court-registration.jar"
 set "JAVA="
 
@@ -39,7 +41,7 @@ if not exist "%JAR%" (
 )
 
 echo.
-echo Court registration %APP_PORT%  -  Java: %JAVA%
+echo Court registration  -  port %APP_PORT%  -  Java: %JAVA%
 echo Page opens by itself when the server is ready: http://127.0.0.1:%APP_PORT%
 echo Close this window to stop the server.
 echo.
