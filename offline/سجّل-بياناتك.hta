@@ -39,7 +39,8 @@
   .actions{margin-top:12px}
   .msg{margin-top:10px;font-size:13px;line-height:1.7}
   .big{font-size:19px;font-weight:bold;line-height:1.9}
-  .files{font-family:Consolas,monospace;direction:ltr;text-align:left;font-size:12px;background:#F7F4EC;border:1px solid #E6DCC4;padding:8px;margin-top:8px}
+  .files{font-family:Consolas,monospace;font-size:12px;background:#F7F4EC;border:1px solid #E6DCC4;padding:8px;margin-top:8px}
+  .files div{direction:ltr;unicode-bidi:isolate;text-align:left;margin:2px 0}
   .foot{text-align:center;font-size:11px;color:#7a7466;margin-top:14px}
   .hint{font-size:12px;color:#7a7466;line-height:1.6;margin:6px 0 0}
 </style>
@@ -389,7 +390,7 @@ Sub Save()
         file.Close
         made = made + 1
         lastPath = path
-        msgLines = msgLines & fso.GetFileName(path) & vbCrLf
+        msgLines = msgLines & "<div>" & ShowName(fso.GetFileName(path)) & "</div>"
     Next
 
     ShowBig made, msgLines
@@ -397,6 +398,20 @@ Sub Save()
     CreateObject("WScript.Shell").Run "explorer.exe /select,""" & lastPath & """", 1, False
     On Error GoTo 0
 End Sub
+
+' The name mixes Arabic and Latin, so the browser engine reorders it on screen.
+' Each segment is wrapped in an isolate (plus a left-to-right mark for older engines)
+' so what is displayed matches the real name on disk.
+Function ShowName(n)
+    Dim parts, i, out
+    parts = Split(n, "__")
+    out = ""
+    For i = 0 To UBound(parts)
+        If i > 0 Then out = out & "__"
+        out = out & ChrW(8294) & parts(i) & ChrW(8295) & ChrW(8206)
+    Next
+    ShowName = out
+End Function
 
 Sub ShowBig(count, fileList)
     Dim box

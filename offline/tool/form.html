@@ -162,6 +162,15 @@
       .substring(0, 40);
   }
 
+  // The file name mixes Arabic and Latin, so a browser can reorder it on screen.
+  // Each segment is wrapped in an isolate (plus a left-to-right mark for older engines)
+  // so what is displayed matches the real name on disk.
+  function showName(name) {
+    return name.split('__').map(function (part) {
+      return '\u2066' + part + '\u2069\u200E';
+    }).join('__');
+  }
+
   function pad(n) { return (n < 10 ? '0' : '') + n; }
   function stamp() {
     var d = new Date();
@@ -243,8 +252,10 @@
     msg.innerHTML = '<div style="font-size:19px;font-weight:bold;color:#4C5717">ابعتها على واتساب للمسؤول</div>' +
       '<div style="font-size:17px;font-weight:bold;color:#8B2500">كـ «مستند»، مش صورة</div>' +
       '<div style="margin-top:8px">اتنزل ' + people.length + ' ملف في فولدر التنزيلات (Downloads):</div>' +
-      '<div style="font-family:Consolas,monospace;direction:ltr;text-align:left;font-size:12px;background:#F7F4EC;border:1px solid #E6DCC4;padding:8px;margin-top:6px">' +
-      names.join('<br>') + '</div>' +
+      '<div style="font-family:Consolas,monospace;font-size:12px;background:#F7F4EC;border:1px solid #E6DCC4;padding:8px;margin-top:6px">' +
+      names.map(function (n) {
+        return '<div dir="ltr" style="direction:ltr;unicode-bidi:isolate;text-align:left;margin:2px 0">' + showName(n) + '</div>';
+      }).join('') + '</div>' +
       (people.length > 1 ? '<div style="margin-top:6px">لو المتصفح سأل عن تنزيل أكتر من ملف، اختار «السماح».</div>' : '') +
       '<div style="margin-top:6px">لو شغّلت الأداة قبل كده لنفس الموظف، امسح الملف القديم من التنزيلات عشان متبعتش نسخة قديمة.</div>';
   });
